@@ -63,11 +63,12 @@ uv run --locked python -m src.consumer.main
 docker compose exec postgres psql -U fraud -d fraud_db -c "SELECT count(*), sum(case when is_fraud then 1 else 0 end)::float/NULLIF(count(*), 0) as fraud_rate FROM transactions;"
 ```
 
-После очистки таблицы (`TRUNCATE transactions;`) и прогона продюсера 1–2 минуты
-в таблице должно быть 300–1800 строк, `fraud_rate` — 0.02–0.06, `bad_merchant > 0`.
-Фактический прогон: 541 строка, 23 фрод-строки, fraud_rate 0.0425, bad_merchant 14.
-Если fraud_rate выше — проверьте, что таблица была очищена перед прогоном,
-иначе данные смешиваются со старыми.
+После очистки таблицы (`TRUNCATE transactions;`) и прогона продюсера 3–5 минут
+в таблице должно быть 1000–3000 строк, `fraud_rate` — 0.08–0.12, `bad_merchant > 0`.
+Фактический прогон с `FORCE_HOUR=3`: 2258 строк, 230 фрод-строк, fraud_rate 0.1019,
+bad_merchant 108. Если fraud_rate выше 0.12 — проверьте, что таблица была очищена
+перед прогоном, иначе данные смешиваются со старыми. Если ниже 0.08 — проверьте,
+что `FORCE_HOUR=3` установлен (иначе ночное правило не срабатывает).
 
 Эквивалент через имя или ID контейнера (`<postgres>` замените значением из
 `docker compose ps -q postgres`):
@@ -131,11 +132,13 @@ Producer --> Kafka[transactions] --> Consumer --> Postgres
 
 Producer генерирует события с UUID, временем UTC и суммой от 10 до 50 000 RUB.
 С вероятностью 1% merchant_id — `merchant_casino_*`, ещё с 1% — `merchant_crypto_*`,
-иначе — `merchant_????_###`. Метка `is_fraud` срабатывает при попадании
-в `FRAUD_MERCHANTS` (2% случаев) или при `amount > 40000` с вероятностью 0.1
-(~2% случаев). Ожидаемый fraud_rate — 0.02–0.06; на практике 0.0425 на 541 строке
-(23 фрод-строки, 14 casino/crypto merchant). Для обучения модели используется
-`scale_pos_weight` и PR-AUC, а не accuracy.
+иначе — `merchant_????_###`. Метка `is_fraud` срабатывает по трём правилам:
+merchant casino/crypto (2%), `amount > 30000` с вероятностью 0.15 (~6%), ночное
+время (2–5 UTC) + `amount > 30000` с вероятностью 0.1 (~0.7%). Переменная окружения
+`FORCE_HOUR` позволяет зафиксировать час для воспроизводимого тестирования ночного
+правила (например, `FORCE_HOUR=3`). Ожидаемый fraud_rate — 0.08–0.12; на практике
+0.1019 на 2258 строках. Для обучения модели используется `scale_pos_weight` и PR-AUC,
+а не accuracy.
 
 Consumer проверяет сообщения и пропускает невалидные JSON и транзакции с записью
 предупреждения в лог. UUID и дата принимаются в строковом формате JSON; остальные
@@ -209,3 +212,67 @@ print(f'Строк с tx_count_1h > 0: {len(active)} из {len(rows)}')
 `tx_count_1h = 0`, `tx_sum_1h = 0`, `avg_amount_7d = 0`, `is_new_merchant = 1` —
 это корректно.
 
+## Неделя 3: LightGBM + MLflow + FastAPI
+
+### Запуск MLflow
+
+    docker run -d --name fraud-mlflow -p 5000:5000 -v fraud-platform_mlflow_data:/mlflow ghcr.io/mlflow/mlflow:v2.16.2 mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:////mlflow/mlflow.db --serve-artifacts --default-artifact-root mlflow-artifacts:/ --artifacts-destination /mlflow/artifacts
+
+UI: http://localhost:5000. Проверка: `curl http://localhost:5000/health` → OK.
+
+### Обучение
+
+    uv run --locked python -m src.ml.train
+
+Ожидание в логах: `Train: 1806 | test: 452 | метрики: {'pr_auc': 0.256, 'roc_auc': 0.813, 'recall_at_fpr_1pct': 0.022}`. Модель регистрируется в MLflow как `fraud-lightgbm`.
+
+### Перевод модели в Staging
+
+    uv run --locked python scripts/promote_model.py
+
+Скрипт переводит версию 5 в Staging через `MlflowClient.transition_model_version_stage`. CLI `mlflow models transition-version` в MLflow 2.15+ удалён, поэтому используется Python API.
+
+### Запуск API
+
+    uv run --locked uvicorn src.api.main:app --reload --port 8000
+
+Проверка:
+
+    curl http://localhost:8000/health
+    # → {"status":"ok","model_loaded":true}
+
+    curl -X POST http://localhost:8000/score -H "Content-Type: application/json" -d '{"amount": 49000, "tx_count_1h": 0, "tx_sum_1h": 0, "tx_sum_24h": 0, "tx_count_24h": 0, "avg_amount_7d": 0, "is_new_merchant": 1, "hour_of_day": 3, "day_of_week": 2}'
+    # → {"risk_score":0.768,"is_fraud_predicted":true,"model_version":"5"}
+
+### Метрики и ограничения синтетики
+
+Все версии модели (MLflow Registry):
+
+| Версия | Строк | fraud_rate | PR-AUC | ROC-AUC | recall@FPR≤1% | Что изменилось |
+|---|---|---|---|---|---|---|
+| 1 | 541 | 0.0425 | 0.2365 | 0.8846 | 0.0 | Маленькая выборка, переобучение |
+| 2 | 5174 | 0.0417 | 0.0715 | 0.5946 | 0.0465 | Больше данных, сигнал «размылся» |
+| 3 | 2750 | 0.0313 | 0.0617 | 0.6170 | 0.0 | random 0.3, ночь не срабатывала |
+| 4 | 5042 | 0.0329 | 0.0538 | 0.5892 | 0.0 | random 0.1, ночь не срабатывала |
+| **5** | **2258** | **0.1019** | **0.2561** | **0.8127** | **0.022** | **FORCE_HOUR=3 + amount > 30000 × 0.15** |
+
+Версия 5 — лучшая по совокупности: PR-AUC 0.256 (в 2.5 раза выше baseline 0.10), ROC-AUC 0.813. Версия 1 (ROC-AUC 0.88) — переобучение на 541 строке, не обобщается. Версии 2–4 — ночное правило не срабатывало (запуск не в 2–5 UTC), модель не видела сигнала.
+
+Распределение скоров на тесте (версия 5):
+
+| Группа | Средний скор | 90-й / 99-й перцентиль |
+|---|---|---|
+| Фрод | 0.733 | 90-й: 0.865 |
+| Не-фрод | 0.233 | 99-й: 0.841 |
+
+Модель разделяет классы (разрыв средних 0.5), но 1% нормальных транзакций получают скор > 0.84 — это ожидаемо для дисбаланса 10% и синтетики с шумом. Порог 0.5 оптимален: средний скор фрода 0.733, не-фрода 0.233, середина ~0.48.
+
+Примеры запросов:
+
+| Пример | risk_score | is_fraud_predicted | Интерпретация |
+|---|---|---|---|
+| Ночь + крупная сумма + нет истории (`tx_count_1h=0`) | 0.768 | true | Классический фрод по правилам |
+| Ночь + крупная сумма + активная история (`tx_count_1h=3`) | 0.273 | false | Активная история гасит подозрительность |
+| День + маленькая сумма + история (`amount=1000, tx_count_1h=2`) | < 0.3 | false | Нормальная транзакция |
+
+`FORCE_HOUR=3` позволяет воспроизводимо тестировать ночное правило. fraud_rate 10% — осознанный выбор: чтобы модель выучила сигнал (ROC-AUC 0.81), нужно достаточно позитивов. В проде фрод 0.1–2%, поэтому используется `scale_pos_weight` и PR-AUC, а не accuracy.
