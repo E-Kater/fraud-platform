@@ -35,9 +35,9 @@ async def main() -> None:
     def generate_transaction() -> Transaction:
         # Явно генерируем "плохие" merchant_id, чтобы эвристика is_fraud срабатывала не только по amount.
         merchant_roll = random.random()
-        if merchant_roll < 0.04:
+        if merchant_roll < 0.01:
             merchant_id = f"merchant_casino_{fake.random_int(1, 100)}"
-        elif merchant_roll < 0.08:
+        elif merchant_roll < 0.02:
             merchant_id = f"merchant_crypto_{fake.random_int(1, 100)}"
         else:
             merchant_id = fake.bothify(text="merchant_????_###")
@@ -49,8 +49,8 @@ async def main() -> None:
             timestamp=datetime.now(UTC),
             is_fraud=(
                 any(m in merchant_id for m in FRAUD_MERCHANTS)
-                or (amount > 30000 and random.random() < 0.3)
-            ),
+                or (amount > 40000 and random.random() < 0.1)
+            )
         )
 
     try:
