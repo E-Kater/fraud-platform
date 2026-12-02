@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fraud-platform"
+version = "0.1.0"
+description = "Учебная платформа антифрода: Kafka, Pydantic и Postgres"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiokafka>=0.10,<1",
+    "pydantic>=2,<3",
+    "sqlalchemy[asyncio]>=2,<3",
+    "asyncpg>=0.29,<1",
+    "faker>=24",
+    "python-dotenv>=1,<2",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.8,<2",
+    "ruff>=0.6,<1",
+    "pytest>=8,<10",
+    "pytest-asyncio>=0.23,<2",
+]
+
+[tool.setuptools.packages.find]
+include = ["src", "src.*"]
+
+[[tool.uv.index]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["aiokafka", "aiokafka.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
