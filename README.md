@@ -286,6 +286,27 @@ UI: http://localhost:5000. Проверка: `curl http://localhost:5000/health`
 API собирается из multi-stage Dockerfile и публикует порт 8000. MLflow должен
 быть запущен на хосте, а версия модели — находиться в `Staging`.
 
+Если контейнер `fraud-mlflow` уже создан, перед запуском API запустите его
+и дождитесь ответа `OK`:
+
+```bash
+docker start fraud-mlflow
+curl --fail http://localhost:5000/health
+```
+
+API загружает модель только при старте. Если MLflow был недоступен в этот момент,
+`/health` вернёт `model_loaded: false`, а `/score` — 503 даже после запуска MLflow.
+После восстановления MLflow перезапустите API:
+
+```bash
+docker compose restart api
+docker compose logs --tail=50 api
+```
+
+В логах должна появиться строка `Загружена модель fraud-lightgbm`. Docker-статус
+`healthy` проверяет только доступность `/health`, поэтому сам по себе не означает,
+что модель загружена.
+
 Проверка:
 
     curl http://localhost:8000/health
