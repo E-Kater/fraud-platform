@@ -10,5 +10,7 @@ tests/
 .pytest_cache
 mlruns
 mlflow.db
+artifacts/
+reports/
 *.md
 !README.md

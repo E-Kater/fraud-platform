@@ -48,9 +48,7 @@ def unloaded_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def loaded_client(
-    monkeypatch: pytest.MonkeyPatch, mock_model: MagicMock
-) -> Iterator[TestClient]:
+def loaded_client(monkeypatch: pytest.MonkeyPatch, mock_model: MagicMock) -> Iterator[TestClient]:
     monkeypatch.setenv("MODEL_STAGE", "Staging")
     monkeypatch.setenv("FRAUD_THRESHOLD", "0.5")
     monkeypatch.setattr(
@@ -69,9 +67,7 @@ def test_health_without_model(unloaded_client: TestClient) -> None:
     assert response.json() == {"status": "ok", "model_loaded": False}
 
 
-def test_score_without_model(
-    unloaded_client: TestClient, payload: dict[str, float | int]
-) -> None:
+def test_score_without_model(unloaded_client: TestClient, payload: dict[str, float | int]) -> None:
     assert unloaded_client.post("/score", json=payload).status_code == 503
 
 
@@ -132,6 +128,52 @@ def test_threshold_is_read_from_environment(
 
     with TestClient(api.create_app()) as client:
         assert client.post("/score", json=payload).json()["is_fraud_predicted"] is True
+
+
+def test_batch_uses_one_inference_call(
+    loaded_client: TestClient, mock_model: MagicMock, payload: dict[str, float | int]
+) -> None:
+    mock_model.predict_proba.return_value = [[0.8, 0.2], [0.1, 0.9]]
+    response = loaded_client.post("/score/batch", json={"transactions": [payload, payload]})
+    assert response.status_code == 200
+    assert [row["risk_score"] for row in response.json()["predictions"]] == [0.2, 0.9]
+    assert [row["is_fraud_predicted"] for row in response.json()["predictions"]] == [False, True]
+    mock_model.predict_proba.assert_called_once()
+    assert len(mock_model.predict_proba.call_args.args[0]) == 2
+
+
+@pytest.mark.parametrize("size", [0, 257])
+def test_batch_rejects_invalid_size(
+    loaded_client: TestClient, mock_model: MagicMock, payload: dict[str, float | int], size: int
+) -> None:
+    response = loaded_client.post("/score/batch", json={"transactions": [payload] * size})
+    assert response.status_code == 422
+    mock_model.predict_proba.assert_not_called()
+
+
+def test_batch_without_model(unloaded_client: TestClient, payload: dict[str, float | int]) -> None:
+    assert unloaded_client.post("/score/batch", json={"transactions": [payload]}).status_code == 503
+
+
+def test_batch_prediction_count_must_match(
+    loaded_client: TestClient, mock_model: MagicMock, payload: dict[str, float | int]
+) -> None:
+    mock_model.predict_proba.return_value = [[0.8, 0.2]]
+    assert (
+        loaded_client.post("/score/batch", json={"transactions": [payload, payload]}).status_code
+        == 503
+    )
+
+
+def test_onnx_backend_does_not_fall_back_to_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INFERENCE_BACKEND", "onnx")
+    monkeypatch.delenv("MODEL_ARTIFACT_DIR", raising=False)
+    registry = MagicMock()
+    monkeypatch.setattr(api, "load_registry_model", registry)
+    with TestClient(api.create_app()) as client:
+        assert client.get("/health").json()["model_loaded"] is False
+        assert client.get("/metadata").json()["backend"] == "onnx"
+    registry.assert_not_called()
 
 
 def test_registry_resolves_stage_to_immutable_version(

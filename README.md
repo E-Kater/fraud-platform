@@ -2,7 +2,7 @@
 
 Платформа антифрода для портфолио в банковском антифроде.
 Генерация синтетических транзакций, Kafka, строгая валидация Pydantic v2,
-Postgres, LightGBM + MLflow Registry, API скоринга и потоковая аналитика ClickHouse.
+Postgres, LightGBM + MLflow Registry, API скоринга с ONNX и потоковая аналитика ClickHouse.
 `is_fraud` — синтетическая метка по эвристике; `is_fraud_predicted` — решение модели.
 
 ## Требования
@@ -567,3 +567,206 @@ docker compose exec -T clickhouse clickhouse-client --user fraud --password frau
 демонстрируют интеграцию и семантику доставки, но не отказоустойчивый кластер.
 
 Остановка аналитики с сохранением данных: `docker compose --profile analytics stop clickhouse`.
+
+## Неделя 6: ONNX, Triton и бенчмарки инференса
+
+Экспортируется существующий LightGBM; CatBoost в проекте не используется.
+Сравниваются одна и та же неизменяемая версия модели, порядок девяти фич и
+порог. Переобучение/смена модели не смешиваются с оптимизацией инференса.
+
+### Экспорт и проверка эквивалентности
+
+```bash
+uv sync --locked --extra inference --group benchmark
+uv run --locked --extra inference --group benchmark python -m src.ml.export_onnx --version 5
+```
+
+Нужны работающий MLflow и CSV `data/dataset.csv`. Для новой модели укажите её
+номер версии в Registry. Экспорт v5 проверяет производительность старой модели,
+а не заменяет оценку качества временным holdout из недели 3.
+
+Результат в игнорируемом Git каталоге `artifacts/inference/`:
+
+- `lightgbm.txt` — тот же Booster для классического baseline;
+- `model.onnx` — вход `features: float32[N,9]`, выход `probabilities: float32[N,2]`;
+- `manifest.json` — версия, фичи, классы `[0,1]`, версии пакетов, SHA-256 и parity;
+- `inputs.json` — до 256 равномерно выбранных строк CSV для нагрузки;
+- `model_repository/fraud_lightgbm/<version>/model.onnx` и `config.pbtxt` — для Triton.
+
+Конвертер вызывается с `zipmap=False`: вероятности возвращаются плотным тензором,
+без словарей на каждую строку. Перед сохранением manifest проверяются ONNX graph,
+вероятности на всём CSV и формы batch 1/32/256 (`rtol=1e-5`, `atol=1e-6`).
+Также проверяется совпадение решений при пороге 0.5. Несовпадение останавливает
+экспорт. При загрузке API проверяет контрольные суммы и контракт фич/классов.
+[Конвертер ONNXMLTools](https://github.com/onnx/onnxmltools).
+
+Для v5 на 2258 строках: максимальная абсолютная ошибка **2.79×10⁻⁷**,
+изменений решения при пороге 0.5 — **0**. Это численная эквивалентность на
+проверенной выборке; она не заменяет проверку на новых данных при следующем экспорте.
+
+### Запуск API с разными backend
+
+Исходный `/score` сохраняет контракт. Новый `/score/batch` принимает
+`{"transactions": [<поля /score>, ...]}` и возвращает `{"predictions": [...]}`
+в том же порядке. Допустимо 1–256 транзакций; весь batch выполняется одним вызовом
+модели. `/metadata` показывает backend, версию, порядок фич и максимальный batch.
+
+Локально, на отдельном порту:
+
+```bash
+INFERENCE_BACKEND=onnx MODEL_ARTIFACT_DIR=artifacts/inference INFERENCE_THREADS=1 \
+  uv run --locked --extra inference uvicorn src.api.main:app --host 127.0.0.1 --port 8010
+```
+
+Для baseline замените `INFERENCE_BACKEND=onnx` на `lightgbm`, сохранив тот же
+`MODEL_ARTIFACT_DIR`. Без этого каталога стандартный LightGBM API по-прежнему
+загружает модель из MLflow. Выбор ONNX/Triton при ошибке не подменяется LightGBM:
+API возвращает `model_loaded: false` и 503, чтобы результат замера не вводил в заблуждение.
+
+Docker-вариант ONNX (после экспорта):
+
+```bash
+docker compose --profile onnx up -d --build api-onnx
+curl http://localhost:8010/health
+curl http://localhost:8010/metadata
+```
+
+Ожидаются `model_loaded: true`, `backend: onnx` и экспортированная версия модели.
+
+```bash
+uv run --locked --extra inference pytest -m docker tests/test_onnx_docker.py -v -rs
+```
+
+### Triton
+
+Профиль рассчитан на Linux amd64. В [`config/triton/config.pbtxt`](config/triton/config.pbtxt)
+заданы ONNX Runtime backend, `KIND_CPU`, одна instance, один поток вычисления,
+максимальный batch 256 и dynamic batching с preferred sizes 8/32/128.
+Очередь может ждать до 1000 мкс ради объединения запросов: это компромисс между
+throughput и latency, который нужно измерять под целевой нагрузкой.
+[Конфигурация моделей Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/model_configuration.html).
+
+После экспорта, на совместимом Linux-хосте:
+
+```bash
+docker compose --profile triton up -d --wait triton
+curl --fail http://localhost:8001/v2/health/ready
+curl --fail http://localhost:8001/v2/models/fraud_lightgbm/versions/5/ready
+```
+
+Порты хоста: 8001 — HTTP V2, 8002 — gRPC, 8003 — metrics. API-прокси:
+
+```bash
+INFERENCE_BACKEND=triton MODEL_ARTIFACT_DIR=artifacts/inference TRITON_URL=http://localhost:8001 \
+  uv run --locked --extra inference uvicorn src.api.main:app --port 8010
+```
+
+Для сравнения через тот же HTTP-контракт бенчмарк поддерживает
+`--backends lightgbm onnx triton`. Версия в запросе Triton фиксируется из manifest.
+Локальные измерения ниже относятся к CPU ONNX Runtime на Mac. Triton-контейнер
+на этом ARM Mac не запускался; показатели Triton и CUDA не заявляются измеренными.
+Model repository и клиент V2 подготовлены; выполнение Triton нужно проверить
+на Linux amd64, отдельно от эмуляции архитектуры.
+
+### Latency и throughput: воспроизведение
+
+```bash
+uv run --locked --extra inference --group benchmark python -m benchmarks.run \
+  --duration 10 --warmup 3 --repeats 3 --users 1 8 --batches 1 32
+uv run --locked --extra inference --group benchmark python -m benchmarks.render
+uv run --locked --extra inference --group benchmark python -m benchmarks.micro
+```
+
+Runner запускает свой API на свободном порту 8090, использует Locust FastHttpUser
+и завершает только собственный процесс API. Серверы запускаются последовательно;
+порядок LightGBM/ONNX чередуется между повторами. У обоих backend одна версия,
+один worker, один поток инференса, одинаковые входы и выключенные access/request logs.
+Прогрев и набор клиентов исключаются из статистики. Ошибки ответа, неверная версия
+модели, пустой замер и недостаточное количество запросов приводят к ошибке прогона.
+
+p99 вычисляется из **неокруглённых request-event timings Locust**, а не из округлённой
+CSV-гистограммы. Throughput — успешные запросы / фактическое время измерения;
+`transactions/s = requests/s × batch_size`. p99 batch — задержка целого запроса,
+её нельзя делить на размер batch и называть задержкой отдельного запроса.
+В таблице используется медиана трёх p99, а не «p99 от медианных latency».
+[Headless Locust](https://docs.locust.io/en/stable/running-without-web-ui.html).
+
+Это closed-loop нагрузка: следующий запрос следует за ответом. Она показывает
+поведение при фиксированном числе клиентов, но не доказывает SLO при фиксированном
+внешнем потоке. Генератор и API находятся на одном хосте, поэтому их CPU/сеть
+влияют друг на друга. Короткие локальные замеры — ориентир для сравнения backend;
+для capacity planning нужны более длинные прогоны и отдельный генератор нагрузки.
+
+Артефакты:
+
+- [Таблица p99 до/после и throughput](reports/week6/summary.md).
+- [Все прогоны, окружение, входы и хеши модели](reports/week6/results.json).
+- [Отдельный замер прямого инференса без HTTP](reports/week6/micro.json).
+- Locust CSV/логи сохраняются в `reports/week6/raw/` и не включаются в Git.
+
+Локальный прогон 2026-12-03: Apple M2, Python arm64, версия модели 5,
+три повтора каждого сценария. Всего **391536 успешных HTTP-запросов, 0 ошибок**.
+Медианы результатов:
+
+| Клиенты | Batch | p99 LightGBM, мс | p99 ONNX, мс | LightGBM, tx/s | ONNX, tx/s |
+|---|---|---|---|---|---|
+| 1 | 1 | 1.23 | 1.14 | 1251 | 1308 |
+| 1 | 32 | 1.85 | 1.89 | 26034 | 28196 |
+| 8 | 1 | 5.94 | 4.79 | 2252 | 2614 |
+| 8 | 32 | 10.32 | 9.61 | 47079 | 53600 |
+
+В прямом инференсе без HTTP p99 одиночного вызова снизился с **0.0428 до
+0.0140 мс**, batch 32 — с **0.2256 до 0.1505 мс**. На уровне API выигрыш меньше:
+значимую часть запроса составляют HTTP/JSON, валидация и threadpool. В сценарии
+одного клиента с batch 32 p99 немного вырос, хотя throughput увеличился.
+Разброс отдельных p99 приведён в полном отчёте; эти короткие прогоны не доказывают
+универсальное ускорение хвостов задержки.
+
+![Throughput LightGBM и ONNX Runtime](reports/week6/throughput.svg)
+
+### Профилирование
+
+Профили снимаются отдельно от latency/throughput-прогонов. Сэмплирование RSS
+включает загрузку модели/session и вызовы на batch 32; это память отдельного
+workload-процесса, а не RSS FastAPI и не доказательство отсутствия утечек.
+
+```bash
+uv run --locked --extra inference --group benchmark python -m benchmarks.profile_inference --backend lightgbm --seconds 5 --memory
+uv run --locked --extra inference --group benchmark python -m benchmarks.profile_inference --backend onnx --seconds 5 --memory
+uv run --locked --extra inference --group benchmark python -m benchmarks.profile_inference --backend onnx --seconds 1 --ort-profile
+```
+
+[`memory_lightgbm.json`](reports/week6/memory_lightgbm.json) и
+[`memory_onnx.json`](reports/week6/memory_onnx.json) содержат baseline/peak RSS и
+прирост. ONNX добавил около 16.5 MiB при загрузке session; у маленького Booster
+прирост не различим при интервале сэмплирования 50 мс.
+[memory_profiler](https://github.com/pythonprofilers/memory_profiler).
+
+py-spy снимается в отдельном Linux-контейнере с разрешением ptrace, без изменения
+настроек macOS. Пример для ONNX (для baseline замените backend и имя SVG):
+
+```bash
+docker compose --profile profiling build profiler
+docker compose --profile profiling run --rm --no-deps profiler record --rate 25 \
+  --output /reports/pyspy_onnx.svg -- python -m benchmarks.profile_inference \
+  --artifacts /models --backend onnx --seconds 10
+```
+
+[Flamegraph LightGBM](reports/week6/pyspy_lightgbm.svg),
+[flamegraph ONNX](reports/week6/pyspy_onnx.svg). Эти графы включают запуск Python
+и загрузку модели; Python sampling не раскрывает детали нативного C++ kernel.
+[py-spy](https://github.com/benfred/py-spy).
+
+Для ONNX отдельно собран [профиль операторов](reports/week6/ort_nodes.json):
+`TreeEnsembleClassifier`, `Cast` и `Mul` выполнились на `CPUExecutionProvider`.
+Наличие пакета CUDA EP само по себе не доказывает GPU-инференс дерева: при отдельном
+GPU-эксперименте нужно проверять фактическое назначение операторов, перенос данных
+и размер batch. В этом этапе ускорение измеряется на CPU, CUDA-цифр нет.
+
+Проверка кода и реального ONNX-экспорта:
+
+```bash
+uv run --locked --extra inference pytest
+uv run --locked --extra inference mypy --strict src/
+uv run --locked ruff check src/ benchmarks/
+```

@@ -87,6 +87,54 @@ services:
     profiles:
       - analytics
 
+  profiler:
+    build:
+      context: .
+      dockerfile: Dockerfile.profiling
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp:unconfined
+    volumes:
+      - ./artifacts/inference:/models:ro
+      - ./reports/week6:/reports
+    profiles:
+      - profiling
+
+  triton:
+    image: nvcr.io/nvidia/tritonserver:25.08-py3
+    platform: linux/amd64
+    command: ["tritonserver", "--model-repository=/models", "--strict-model-config=true"]
+    ports:
+      - "127.0.0.1:8001:8000"
+      - "127.0.0.1:8002:8001"
+      - "127.0.0.1:8003:8002"
+    volumes:
+      - ./artifacts/inference/model_repository:/models:ro
+    shm_size: "256mb"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/v2/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    profiles:
+      - triton
+
+  api-onnx:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8010:8000"
+    environment:
+      INFERENCE_BACKEND: onnx
+      MODEL_ARTIFACT_DIR: /models
+      INFERENCE_THREADS: "1"
+    volumes:
+      - ./artifacts/inference:/models:ro
+    profiles:
+      - onnx
+
   api:
     build:
       context: .

@@ -6,6 +6,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
@@ -54,6 +55,15 @@ class ScoreResponse(BaseModel):
     model_version: str
 
 
+class ScoreBatchRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    transactions: list[ScoreRequest] = Field(min_length=1, max_length=256)
+
+
+class ScoreBatchResponse(BaseModel):
+    predictions: list[ScoreResponse]
+
+
 @dataclass(frozen=True)
 class LoadedModel:
     model: ProbabilityModel
@@ -65,6 +75,7 @@ class ScoringState:
     model: ProbabilityModel | None
     version: str
     threshold: float
+    backend: str = "lightgbm"
 
 
 def load_registry_model(tracking_uri: str, stage: str) -> LoadedModel:
@@ -91,20 +102,42 @@ def create_app() -> FastAPI:
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         load_dotenv(PROJECT_ROOT / ".env")
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        logger.setLevel(os.getenv("SCORING_LOG_LEVEL", "INFO").upper())
         threshold: float = float(os.getenv("FRAUD_THRESHOLD", "0.5"))
         if not math.isfinite(threshold) or not 0 <= threshold <= 1:
             raise ValueError("FRAUD_THRESHOLD должен быть конечным числом в [0, 1]")
         stage: str = os.getenv("MODEL_STAGE", "Staging")
         if stage not in ("Staging", "Production"):
             raise ValueError("MODEL_STAGE должен быть Staging или Production")
-        state: ScoringState = ScoringState(model=None, version="unavailable", threshold=threshold)
+        backend: str = os.getenv("INFERENCE_BACKEND", "lightgbm")
+        if backend not in ("lightgbm", "onnx", "triton"):
+            raise ValueError("INFERENCE_BACKEND должен быть lightgbm, onnx или triton")
+        directory: str | None = os.getenv("MODEL_ARTIFACT_DIR")
+        state: ScoringState = ScoringState(
+            model=None, version="unavailable", threshold=threshold, backend=backend
+        )
         application.state.scoring = state
         try:
-            loaded: LoadedModel = await run_in_threadpool(
-                load_registry_model,
-                os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000"),
-                stage,
-            )
+            loaded: LoadedModel
+            if directory:
+                from src.ml.inference import load_artifact_model
+
+                model, version = await run_in_threadpool(
+                    load_artifact_model,
+                    backend,
+                    Path(directory),
+                    int(os.getenv("INFERENCE_THREADS", "1")),
+                    os.getenv("TRITON_URL", "http://localhost:8001"),
+                )
+                loaded = LoadedModel(model, version)
+            elif backend != "lightgbm":
+                raise ValueError("Для ONNX/Triton задайте MODEL_ARTIFACT_DIR")
+            else:
+                loaded = await run_in_threadpool(
+                    load_registry_model,
+                    os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000"),
+                    stage,
+                )
             state.model = loaded.model
             state.version = loaded.version
             logger.info(
@@ -115,6 +148,9 @@ def create_app() -> FastAPI:
         try:
             yield
         finally:
+            close = getattr(state.model, "close", None)
+            if callable(close):
+                await run_in_threadpool(close)
             state.model = None
 
     application: FastAPI = FastAPI(title="fraud-platform scoring", lifespan=lifespan)
@@ -143,30 +179,51 @@ def create_app() -> FastAPI:
         state: ScoringState = cast(ScoringState, request.app.state.scoring)
         return {"status": "ok", "model_loaded": state.model is not None}
 
-    @application.post("/score", response_model=ScoreResponse)
-    async def score(payload: ScoreRequest, request: Request) -> ScoreResponse:
+    @application.get("/metadata")
+    async def metadata(request: Request) -> dict[str, str | int | list[str]]:
+        state: ScoringState = cast(ScoringState, request.app.state.scoring)
+        return {
+            "backend": state.backend,
+            "model_version": state.version,
+            "feature_names": list(FEATURE_NAMES),
+            "max_batch_size": 256,
+        }
+
+    async def predict(request: Request, rows: list[list[float]]) -> list[ScoreResponse]:
         state: ScoringState = cast(ScoringState, request.app.state.scoring)
         if state.model is None:
             raise HTTPException(status_code=503, detail="Модель не загружена")
         request_id: str = cast(str, request.state.request_id)
         try:
-            scores: list[float] = await run_in_threadpool(
-                positive_probabilities, state.model, [payload.feature_row()]
-            )
+            scores: list[float] = await run_in_threadpool(positive_probabilities, state.model, rows)
         except Exception as exc:
             logger.exception("request_id=%s | ошибка предсказания", request_id)
             raise HTTPException(status_code=503, detail="Ошибка скоринга") from exc
-        risk_score: float = scores[0]
         logger.info(
-            "request_id=%s | model_version=%s | risk_score=%.4f",
+            "request_id=%s | model_version=%s | batch_size=%d",
             request_id,
             state.version,
-            risk_score,
+            len(rows),
         )
-        return ScoreResponse(
-            risk_score=risk_score,
-            is_fraud_predicted=risk_score >= state.threshold,
-            model_version=state.version,
+        return [
+            ScoreResponse(
+                risk_score=risk_score,
+                is_fraud_predicted=risk_score >= state.threshold,
+                model_version=state.version,
+            )
+            for risk_score in scores
+        ]
+
+    @application.post("/score", response_model=ScoreResponse)
+    async def score(payload: ScoreRequest, request: Request) -> ScoreResponse:
+        return (await predict(request, [payload.feature_row()]))[0]
+
+    @application.post("/score/batch", response_model=ScoreBatchResponse)
+    async def score_batch(payload: ScoreBatchRequest, request: Request) -> ScoreBatchResponse:
+        return ScoreBatchResponse(
+            predictions=await predict(
+                request, [item.feature_row() for item in payload.transactions]
+            )
         )
 
     return application

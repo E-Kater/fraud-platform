@@ -5,7 +5,7 @@ FROM python:3.12-slim AS builder
 COPY --from=uv /uv /uvx /bin/
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --python 3.12
+RUN uv sync --locked --no-dev --extra inference --python 3.12
 
 FROM python:3.12-slim AS runtime
 
