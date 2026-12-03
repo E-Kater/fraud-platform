@@ -1,0 +1,93 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5080 Laptop GPU",
+  "nvforest": "26.10.0",
+  "cupy": "14.2.0",
+  "treelite": "4.8.1",
+  "model_sha256": "1dc6b232ee1356bb3b130d7000b10544adb6c7584aad2ff70ec610618f281865",
+  "parity_rows": 256,
+  "max_abs_error_vs_lightgbm": 4.440892098500626e-16,
+  "measurement": "Python input to host output, including both CUDA transfers",
+  "micro": [
+    {
+      "raw_timings": "reports/week6/raw/nvforest-1-1.npz",
+      "requests": 12116,
+      "seconds": 1.000080668,
+      "p99_ms": 0.08618625,
+      "tx_per_s": 12115.022705348405,
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-1-32.npz",
+      "requests": 10327,
+      "seconds": 1.000030413,
+      "p99_ms": 0.10209383999999999,
+      "tx_per_s": 330453.9499040216,
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-1-256.npz",
+      "requests": 6991,
+      "seconds": 1.00005518,
+      "p99_ms": 0.14840889999999998,
+      "tx_per_s": 1789597.2500237438,
+      "batch": 256,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-2-1.npz",
+      "requests": 12632,
+      "seconds": 1.000021651,
+      "p99_ms": 0.08231276000000001,
+      "tx_per_s": 12631.726510489321,
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-2-32.npz",
+      "requests": 10340,
+      "seconds": 1.000067613,
+      "p99_ms": 0.09999749000000001,
+      "tx_per_s": 330857.62972308154,
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-2-256.npz",
+      "requests": 6995,
+      "seconds": 1.000086798,
+      "p99_ms": 0.14789645999999998,
+      "tx_per_s": 1790564.5825753615,
+      "batch": 256,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-3-1.npz",
+      "requests": 12596,
+      "seconds": 1.000049886,
+      "p99_ms": 0.08240734999999998,
+      "tx_per_s": 12595.371667289006,
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-3-32.npz",
+      "requests": 10177,
+      "seconds": 1.000040003,
+      "p99_ms": 0.1086792,
+      "tx_per_s": 325650.9729841277,
+      "batch": 32,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/nvforest-3-256.npz",
+      "requests": 6950,
+      "seconds": 1.000027539,
+      "p99_ms": 0.15558895,
+      "tx_per_s": 1779151.003960502,
+      "batch": 256,
+      "repeat": 3
+    }
+  ]
+}

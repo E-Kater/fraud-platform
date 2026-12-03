@@ -1,0 +1,250 @@
+{
+  "timestamp_utc": "2026-12-03T16:25:58.705972+00:00",
+  "host": "Linux-6.17.0-22-generic-x86_64-with-glibc2.39",
+  "cpu": "x86_64",
+  "python": "3.12.3",
+  "packages": {
+    "httpx": "0.29.0",
+    "numpy": "2.4.6",
+    "onnxruntime": "1.32.0",
+    "lightgbm": "4.7.0",
+    "uvicorn": "0.55.0"
+  },
+  "manifest": {
+    "model_version": "1",
+    "feature_names": [
+      "amount",
+      "tx_count_1h",
+      "tx_sum_1h",
+      "tx_sum_24h",
+      "tx_count_24h",
+      "avg_amount_7d",
+      "is_new_merchant",
+      "hour_of_day",
+      "day_of_week"
+    ],
+    "classes": [
+      0,
+      1
+    ],
+    "exported_at_utc": "2026-12-03T16:16:53.231441+00:00",
+    "parity_rows": 2000,
+    "max_abs_error": 3.341143877677588e-07,
+    "decision_mismatches_at_0_5": 0,
+    "packages": {
+      "lightgbm": "4.7.0",
+      "onnx": "1.22.0",
+      "onnxmltools": "1.16.0",
+      "onnxruntime": "1.32.0",
+      "numpy": "2.4.6"
+    },
+    "sha256": {
+      "model.onnx": "a20c42dd982bf0308833ae21b27afc9658efc41db70e73b3f9db36ce44706e1d",
+      "lightgbm.txt": "1dc6b232ee1356bb3b130d7000b10544adb6c7584aad2ff70ec610618f281865"
+    },
+    "source": "benchmarks.run synthetic fixture, seed 42",
+    "training_rows": 8000
+  },
+  "input_sha256": "053354af31751c6e75e8eb4b9220727c72bb0db500b27c7298e80a9d39ac239a",
+  "backends": [
+    "triton"
+  ],
+  "duration": 10.0,
+  "warmup": 3.0,
+  "http": [
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-1-1-1.npz",
+      "requests": 3531,
+      "seconds": 10.002836153,
+      "p99_ms": 4.151279399999999,
+      "tx_per_s": 352.999883832047,
+      "backend": "triton",
+      "users": 1,
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-1-1-32.npz",
+      "requests": 4454,
+      "seconds": 10.000864902,
+      "p99_ms": 3.5857819600000003,
+      "tx_per_s": 14251.56737908707,
+      "backend": "triton",
+      "users": 1,
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-1-8-1.npz",
+      "requests": 7916,
+      "seconds": 10.004322556,
+      "p99_ms": 24.360531650000002,
+      "tx_per_s": 791.25797430956,
+      "backend": "triton",
+      "users": 8,
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-1-8-32.npz",
+      "requests": 6647,
+      "seconds": 10.044651671,
+      "p99_ms": 34.38093453999998,
+      "tx_per_s": 21175.84630775197,
+      "backend": "triton",
+      "users": 8,
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-2-1-1.npz",
+      "requests": 3277,
+      "seconds": 10.002510849,
+      "p99_ms": 4.298516479999999,
+      "tx_per_s": 327.6177401324806,
+      "backend": "triton",
+      "users": 1,
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-2-1-32.npz",
+      "requests": 5009,
+      "seconds": 10.00173002,
+      "p99_ms": 3.5253197600000004,
+      "tx_per_s": 16026.027465196466,
+      "backend": "triton",
+      "users": 1,
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-2-8-1.npz",
+      "requests": 8450,
+      "seconds": 10.010239621,
+      "p99_ms": 22.794673520000007,
+      "tx_per_s": 844.1356371003499,
+      "backend": "triton",
+      "users": 8,
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-2-8-32.npz",
+      "requests": 6568,
+      "seconds": 10.005655726,
+      "p99_ms": 32.09030901999998,
+      "tx_per_s": 21005.719740471508,
+      "backend": "triton",
+      "users": 8,
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-3-1-1.npz",
+      "requests": 3094,
+      "seconds": 10.003291772,
+      "p99_ms": 4.247545370000002,
+      "tx_per_s": 309.2981860891381,
+      "backend": "triton",
+      "users": 1,
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-3-1-32.npz",
+      "requests": 4662,
+      "seconds": 10.001009438,
+      "p99_ms": 3.3237675600000016,
+      "tx_per_s": 14916.894232012022,
+      "backend": "triton",
+      "users": 1,
+      "batch": 32,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-3-8-1.npz",
+      "requests": 8102,
+      "seconds": 10.005501412,
+      "p99_ms": 25.651841859999973,
+      "tx_per_s": 809.7545206762898,
+      "backend": "triton",
+      "users": 8,
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/http-triton-3-8-32.npz",
+      "requests": 6567,
+      "seconds": 10.008117822,
+      "p99_ms": 30.558198780000005,
+      "tx_per_s": 20997.35472119025,
+      "backend": "triton",
+      "users": 8,
+      "batch": 32,
+      "repeat": 3
+    }
+  ],
+  "micro": [
+    {
+      "raw_timings": "reports/week6/triton_python/raw/micro-triton-1-1.npz",
+      "requests": 441,
+      "seconds": 1.001123587,
+      "p99_ms": 2.960259400000001,
+      "tx_per_s": 440.50505424761315,
+      "backend": "triton",
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/micro-triton-1-32.npz",
+      "requests": 1589,
+      "seconds": 1.000028542,
+      "p99_ms": 1.34997008,
+      "tx_per_s": 50846.54873780593,
+      "backend": "triton",
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/micro-triton-2-1.npz",
+      "requests": 536,
+      "seconds": 1.001259917,
+      "p99_ms": 2.7993599999999996,
+      "tx_per_s": 535.3255342588532,
+      "backend": "triton",
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/micro-triton-2-32.npz",
+      "requests": 1505,
+      "seconds": 1.000522942,
+      "p99_ms": 1.4938154399999999,
+      "tx_per_s": 48134.828276631364,
+      "backend": "triton",
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/micro-triton-3-1.npz",
+      "requests": 541,
+      "seconds": 1.000470259,
+      "p99_ms": 2.7300502000000018,
+      "tx_per_s": 540.7457094634134,
+      "backend": "triton",
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/triton_python/raw/micro-triton-3-32.npz",
+      "requests": 683,
+      "seconds": 1.001084215,
+      "p99_ms": 2.1538041199999998,
+      "tx_per_s": 21832.32906134675,
+      "backend": "triton",
+      "batch": 32,
+      "repeat": 3
+    }
+  ]
+}

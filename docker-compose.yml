@@ -110,7 +110,7 @@ services:
       - "127.0.0.1:8002:8001"
       - "127.0.0.1:8003:8002"
     volumes:
-      - ./artifacts/inference/model_repository:/models:ro
+      - ${TRITON_MODEL_REPOSITORY:-./artifacts/inference/model_repository}:/models:ro
     shm_size: "256mb"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/v2/health/ready"]

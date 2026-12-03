@@ -1,0 +1,12 @@
+name: "fraud_lightgbm"
+backend: "onnxruntime"
+max_batch_size: 256
+input [{ name: "features" data_type: TYPE_FP32 dims: [9] }]
+output [{ name: "probabilities" data_type: TYPE_FP32 dims: [2] }]
+instance_group [{ count: 1 kind: KIND_CPU }]
+parameters { key: "intra_op_thread_count" value: { string_value: "1" } }
+parameters { key: "inter_op_thread_count" value: { string_value: "1" } }
+dynamic_batching {
+  preferred_batch_size: [8, 32, 128]
+  max_queue_delay_microseconds: 1000
+}

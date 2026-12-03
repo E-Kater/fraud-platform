@@ -41,6 +41,11 @@ def export_model(
         target_opset=15,
         zipmap=False,
     )
+    # Serving uses probabilities only. The converter declares the unused label
+    # output with a fixed dimension, which is incompatible with Triton batching.
+    for index in reversed(range(len(graph.graph.output))):
+        if graph.graph.output[index].name != "probabilities":
+            del graph.graph.output[index]
     onnx.helper.set_model_props(
         graph,
         {

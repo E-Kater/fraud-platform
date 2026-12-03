@@ -1,0 +1,158 @@
+{
+  "runtime": "1.23.2",
+  "available": [
+    "TensorrtExecutionProvider",
+    "CUDAExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "requested": [
+    "CUDAExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "enabled": [
+    "CUDAExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "operators": [
+    {
+      "operator": "MemcpyFromHost",
+      "provider": "CUDAExecutionProvider",
+      "calls": 10
+    },
+    {
+      "operator": "Mul",
+      "provider": "CUDAExecutionProvider",
+      "calls": 10
+    },
+    {
+      "operator": "TreeEnsembleClassifier",
+      "provider": "CPUExecutionProvider",
+      "calls": 10
+    }
+  ],
+  "cudnn_package": "9.28.1.4",
+  "tree_uses_cuda": false,
+  "max_abs_error_vs_ort_cpu": 0.0,
+  "micro": [
+    {
+      "raw_timings": "reports/week6/raw/ort-cpu-1-1.npz",
+      "requests": 165139,
+      "seconds": 1.0000056,
+      "p99_ms": 0.006805,
+      "tx_per_s": 165138.07522677875,
+      "backend": "cpu",
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cpu-1-32.npz",
+      "requests": 10250,
+      "seconds": 1.000096554,
+      "p99_ms": 0.10404963,
+      "tx_per_s": 327968.33334554214,
+      "backend": "cpu",
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cuda_provider-1-1.npz",
+      "requests": 60221,
+      "seconds": 1.000003265,
+      "p99_ms": 0.018009800000000003,
+      "tx_per_s": 60220.80337907697,
+      "backend": "cuda_provider",
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cuda_provider-1-32.npz",
+      "requests": 9174,
+      "seconds": 1.000045356,
+      "p99_ms": 0.11549780999999999,
+      "tx_per_s": 293554.68553368293,
+      "backend": "cuda_provider",
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cuda_provider-2-1.npz",
+      "requests": 60329,
+      "seconds": 1.000003003,
+      "p99_ms": 0.01786372,
+      "tx_per_s": 60328.818832557045,
+      "backend": "cuda_provider",
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cuda_provider-2-32.npz",
+      "requests": 9186,
+      "seconds": 1.000040467,
+      "p99_ms": 0.115394,
+      "tx_per_s": 293940.10512576584,
+      "backend": "cuda_provider",
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cpu-2-1.npz",
+      "requests": 165942,
+      "seconds": 1.000004132,
+      "p99_ms": 0.006758,
+      "tx_per_s": 165941.3143304892,
+      "backend": "cpu",
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cpu-2-32.npz",
+      "requests": 10259,
+      "seconds": 1.000065097,
+      "p99_ms": 0.10391310000000001,
+      "tx_per_s": 328266.630827133,
+      "backend": "cpu",
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cpu-3-1.npz",
+      "requests": 165802,
+      "seconds": 1.000003123,
+      "p99_ms": 0.006761,
+      "tx_per_s": 165801.48220197108,
+      "backend": "cpu",
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cpu-3-32.npz",
+      "requests": 10257,
+      "seconds": 1.000008683,
+      "p99_ms": 0.10382632000000001,
+      "tx_per_s": 328221.1500557541,
+      "backend": "cpu",
+      "batch": 32,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cuda_provider-3-1.npz",
+      "requests": 59853,
+      "seconds": 1.000010118,
+      "p99_ms": 0.018019439999999987,
+      "tx_per_s": 59852.39441347332,
+      "backend": "cuda_provider",
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/ort-cuda_provider-3-32.npz",
+      "requests": 9207,
+      "seconds": 1.000108453,
+      "p99_ms": 0.11510574000000001,
+      "tx_per_s": 294592.0506083354,
+      "backend": "cuda_provider",
+      "batch": 32,
+      "repeat": 3
+    }
+  ]
+}

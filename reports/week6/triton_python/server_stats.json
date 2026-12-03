@@ -1,0 +1,259 @@
+{
+  "model_stats": [
+    {
+      "name": "fraud_lightgbm",
+      "version": "1",
+      "last_inference": 1796315326327,
+      "inference_count": 1586639,
+      "execution_count": 77630,
+      "inference_stats": {
+        "success": {
+          "count": 95625,
+          "ns": 87370171290
+        },
+        "fail": {
+          "count": 0,
+          "ns": 0
+        },
+        "queue": {
+          "count": 95625,
+          "ns": 54334545461
+        },
+        "compute_input": {
+          "count": 95625,
+          "ns": 1505572873
+        },
+        "compute_infer": {
+          "count": 95625,
+          "ns": 26369194996
+        },
+        "compute_output": {
+          "count": 95625,
+          "ns": 5101938930
+        },
+        "cache_hit": {
+          "count": 0,
+          "ns": 0
+        },
+        "cache_miss": {
+          "count": 0,
+          "ns": 0
+        }
+      },
+      "response_stats": {},
+      "batch_stats": [
+        {
+          "batch_size": 1,
+          "compute_input": {
+            "count": 21248,
+            "ns": 337941752
+          },
+          "compute_infer": {
+            "count": 21248,
+            "ns": 4397626206
+          },
+          "compute_output": {
+            "count": 21248,
+            "ns": 630499636
+          }
+        },
+        {
+          "batch_size": 2,
+          "compute_input": {
+            "count": 4908,
+            "ns": 81486466
+          },
+          "compute_infer": {
+            "count": 4908,
+            "ns": 1144251422
+          },
+          "compute_output": {
+            "count": 4908,
+            "ns": 226944284
+          }
+        },
+        {
+          "batch_size": 3,
+          "compute_input": {
+            "count": 2674,
+            "ns": 58697007
+          },
+          "compute_infer": {
+            "count": 2674,
+            "ns": 670223314
+          },
+          "compute_output": {
+            "count": 2674,
+            "ns": 159567021
+          }
+        },
+        {
+          "batch_size": 4,
+          "compute_input": {
+            "count": 1123,
+            "ns": 30907890
+          },
+          "compute_infer": {
+            "count": 1123,
+            "ns": 297927444
+          },
+          "compute_output": {
+            "count": 1123,
+            "ns": 82128907
+          }
+        },
+        {
+          "batch_size": 5,
+          "compute_input": {
+            "count": 445,
+            "ns": 15759606
+          },
+          "compute_infer": {
+            "count": 445,
+            "ns": 133718661
+          },
+          "compute_output": {
+            "count": 445,
+            "ns": 40727645
+          }
+        },
+        {
+          "batch_size": 6,
+          "compute_input": {
+            "count": 160,
+            "ns": 6300974
+          },
+          "compute_infer": {
+            "count": 160,
+            "ns": 47465635
+          },
+          "compute_output": {
+            "count": 160,
+            "ns": 15167236
+          }
+        },
+        {
+          "batch_size": 7,
+          "compute_input": {
+            "count": 68,
+            "ns": 3217363
+          },
+          "compute_infer": {
+            "count": 68,
+            "ns": 22803555
+          },
+          "compute_output": {
+            "count": 68,
+            "ns": 7918255
+          }
+        },
+        {
+          "batch_size": 8,
+          "compute_input": {
+            "count": 37,
+            "ns": 1806292
+          },
+          "compute_infer": {
+            "count": 37,
+            "ns": 12684496
+          },
+          "compute_output": {
+            "count": 37,
+            "ns": 5022251
+          }
+        },
+        {
+          "batch_size": 32,
+          "compute_input": {
+            "count": 46508,
+            "ns": 509891007
+          },
+          "compute_infer": {
+            "count": 46508,
+            "ns": 14054813008
+          },
+          "compute_output": {
+            "count": 46508,
+            "ns": 2521068926
+          }
+        },
+        {
+          "batch_size": 64,
+          "compute_input": {
+            "count": 117,
+            "ns": 1973090
+          },
+          "compute_infer": {
+            "count": 117,
+            "ns": 84574643
+          },
+          "compute_output": {
+            "count": 117,
+            "ns": 14851561
+          }
+        },
+        {
+          "batch_size": 96,
+          "compute_input": {
+            "count": 43,
+            "ns": 1071300
+          },
+          "compute_infer": {
+            "count": 43,
+            "ns": 34862699
+          },
+          "compute_output": {
+            "count": 43,
+            "ns": 8101955
+          }
+        },
+        {
+          "batch_size": 128,
+          "compute_input": {
+            "count": 272,
+            "ns": 7563195
+          },
+          "compute_infer": {
+            "count": 272,
+            "ns": 205581602
+          },
+          "compute_output": {
+            "count": 272,
+            "ns": 52197604
+          }
+        },
+        {
+          "batch_size": 160,
+          "compute_input": {
+            "count": 26,
+            "ns": 807218
+          },
+          "compute_infer": {
+            "count": 26,
+            "ns": 22885922
+          },
+          "compute_output": {
+            "count": 26,
+            "ns": 7180493
+          }
+        },
+        {
+          "batch_size": 256,
+          "compute_input": {
+            "count": 1,
+            "ns": 19900
+          },
+          "compute_infer": {
+            "count": 1,
+            "ns": 891851
+          },
+          "compute_output": {
+            "count": 1,
+            "ns": 315807
+          }
+        }
+      ],
+      "memory_usage": []
+    }
+  ]
+}

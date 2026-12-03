@@ -1,0 +1,8 @@
+{
+  "baseline_rss_bytes": 253669376,
+  "peak_rss_bytes": 262606848,
+  "delta_rss_bytes": 8937472,
+  "batch": 32,
+  "sample_interval_seconds": 0.005,
+  "duration_seconds": 5
+}

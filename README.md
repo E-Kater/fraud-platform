@@ -633,10 +633,6 @@ curl http://localhost:8010/metadata
 
 Ожидаются `model_loaded: true`, `backend: onnx` и экспортированная версия модели.
 
-```bash
-uv run --locked --extra inference pytest -m docker tests/test_onnx_docker.py -v -rs
-```
-
 ### Triton
 
 Профиль рассчитан на Linux amd64. В [`config/triton/config.pbtxt`](config/triton/config.pbtxt)
@@ -663,110 +659,116 @@ INFERENCE_BACKEND=triton MODEL_ARTIFACT_DIR=artifacts/inference TRITON_URL=http:
 
 Для сравнения через тот же HTTP-контракт бенчмарк поддерживает
 `--backends lightgbm onnx triton`. Версия в запросе Triton фиксируется из manifest.
-Локальные измерения ниже относятся к CPU ONNX Runtime на Mac. Triton-контейнер
-на этом ARM Mac не запускался; показатели Triton и CUDA не заявляются измеренными.
-Model repository и клиент V2 подготовлены; выполнение Triton нужно проверить
-на Linux amd64, отдельно от эмуляции архитектуры.
 
-### Latency и throughput: воспроизведение
+### Пересчёт с нуля на Linux
+
+Для воспроизводимого теста без MLflow команда ниже генерирует 10 000 синтетических
+строк с seed 42. Первые 8 000 используются для обучения LightGBM, остальные 2 000
+для проверки эквивалентности, из них 256 строк выбираются для нагрузки. Модель
+сохраняется в `artifacts/week6/` с локальным номером версии 1.
 
 ```bash
-uv run --locked --extra inference --group benchmark python -m benchmarks.run \
-  --duration 10 --warmup 3 --repeats 3 --users 1 8 --batches 1 32
-uv run --locked --extra inference --group benchmark python -m benchmarks.render
-uv run --locked --extra inference --group benchmark python -m benchmarks.micro
+uv sync --locked --extra inference --group benchmark
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MPLBACKEND=Agg \
+  uv run --locked --extra inference --group benchmark python -m benchmarks.run --prepare
 ```
 
-Runner запускает свой API на свободном порту 8090, использует Locust FastHttpUser
-и завершает только собственный процесс API. Серверы запускаются последовательно;
-порядок LightGBM/ONNX чередуется между повторами. У обоих backend одна версия,
-один worker, один поток инференса, одинаковые входы и выключенные access/request logs.
-Прогрев и набор клиентов исключаются из статистики. Ошибки ответа, неверная версия
-модели, пустой замер и недостаточное количество запросов приводят к ошибке прогона.
+По умолчанию runner выполняет три повтора для каждого сочетания 1/8 клиентов
+и batch 1/32. На сценарий выделяется 3 секунды прогрева и 10 секунд замера.
+Uvicorn запускается на loopback с одним worker; CPU-инференс использует один
+поток. Клиенты httpx переиспользуют соединения и после каждого ответа отправляют
+следующий запрос. Runner проверяет HTTP-статус, версию модели и число предсказаний.
+Время запроса сохраняется в наносекундах. Через API измеряется весь запрос,
+включая транспорт и обработку данных. Прямой замер включает вызов адаптера модели
+и преобразование входного массива.
 
-p99 вычисляется из **неокруглённых request-event timings Locust**, а не из округлённой
-CSV-гистограммы. Throughput — успешные запросы / фактическое время измерения;
-`transactions/s = requests/s × batch_size`. p99 batch — задержка целого запроса,
-её нельзя делить на размер batch и называть задержкой отдельного запроса.
-В таблице используется медиана трёх p99, а не «p99 от медианных latency».
-[Headless Locust](https://docs.locust.io/en/stable/running-without-web-ui.html).
+- [Медианы p99 и throughput](reports/week6/summary.md).
+- [Отдельные повторы, версии пакетов, входы и хеши модели](reports/week6/results.json).
+- [График HTTP-throughput](reports/week6/throughput.svg).
+- Исходные тайминги и логи сохраняются в `reports/week6/raw/`.
 
-Это closed-loop нагрузка: следующий запрос следует за ответом. Она показывает
-поведение при фиксированном числе клиентов, но не доказывает SLO при фиксированном
-внешнем потоке. Генератор и API находятся на одном хосте, поэтому их CPU/сеть
-влияют друг на друга. Короткие локальные замеры — ориентир для сравнения backend;
-для capacity planning нужны более длинные прогоны и отдельный генератор нагрузки.
+Результаты относятся к синтетической модели и локальному генератору нагрузки.
+Для оценки production SLO нужна нагрузка с контролируемой интенсивностью
+на отдельном хосте.
 
-Артефакты:
+### Дополнительные прогоны
 
-- [Таблица p99 до/после и throughput](reports/week6/summary.md).
-- [Все прогоны, окружение, входы и хеши модели](reports/week6/results.json).
-- [Отдельный замер прямого инференса без HTTP](reports/week6/micro.json).
-- Locust CSV/логи сохраняются в `reports/week6/raw/` и не включаются в Git.
-
-Локальный прогон 2026-12-03: Apple M2, Python arm64, версия модели 5,
-три повтора каждого сценария. Всего **391536 успешных HTTP-запросов, 0 ошибок**.
-Медианы результатов:
-
-| Клиенты | Batch | p99 LightGBM, мс | p99 ONNX, мс | LightGBM, tx/s | ONNX, tx/s |
-|---|---|---|---|---|---|
-| 1 | 1 | 1.23 | 1.14 | 1251 | 1308 |
-| 1 | 32 | 1.85 | 1.89 | 26034 | 28196 |
-| 8 | 1 | 5.94 | 4.79 | 2252 | 2614 |
-| 8 | 32 | 10.32 | 9.61 | 47079 | 53600 |
-
-В прямом инференсе без HTTP p99 одиночного вызова снизился с **0.0428 до
-0.0140 мс**, batch 32 — с **0.2256 до 0.1505 мс**. На уровне API выигрыш меньше:
-значимую часть запроса составляют HTTP/JSON, валидация и threadpool. В сценарии
-одного клиента с batch 32 p99 немного вырос, хотя throughput увеличился.
-Разброс отдельных p99 приведён в полном отчёте; эти короткие прогоны не доказывают
-универсальное ускорение хвостов задержки.
-
-![Throughput LightGBM и ONNX Runtime](reports/week6/throughput.svg)
-
-### Профилирование
-
-Профили снимаются отдельно от latency/throughput-прогонов. Сэмплирование RSS
-включает загрузку модели/session и вызовы на batch 32; это память отдельного
-workload-процесса, а не RSS FastAPI и не доказательство отсутствия утечек.
+Для сравнения с Triton на том же экспорте:
 
 ```bash
-uv run --locked --extra inference --group benchmark python -m benchmarks.profile_inference --backend lightgbm --seconds 5 --memory
-uv run --locked --extra inference --group benchmark python -m benchmarks.profile_inference --backend onnx --seconds 5 --memory
-uv run --locked --extra inference --group benchmark python -m benchmarks.profile_inference --backend onnx --seconds 1 --ort-profile
+TRITON_MODEL_REPOSITORY=./artifacts/week6/model_repository \
+  docker compose --profile triton up -d --wait triton
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MPLBACKEND=Agg \
+  uv run --locked --extra inference --group benchmark python -m benchmarks.run \
+  --backends lightgbm onnx triton
 ```
 
-[`memory_lightgbm.json`](reports/week6/memory_lightgbm.json) и
-[`memory_onnx.json`](reports/week6/memory_onnx.json) содержат baseline/peak RSS и
-прирост. ONNX добавил около 16.5 MiB при загрузке session; у маленького Booster
-прирост не различим при интервале сэмплирования 50 мс.
-[memory_profiler](https://github.com/pythonprofilers/memory_profiler).
-
-py-spy снимается в отдельном Linux-контейнере с разрешением ptrace, без изменения
-настроек macOS. Пример для ONNX (для baseline замените backend и имя SVG):
+Профилирование в отдельных процессах после нагрузочного замера:
 
 ```bash
-docker compose --profile profiling build profiler
-docker compose --profile profiling run --rm --no-deps profiler record --rate 25 \
-  --output /reports/pyspy_onnx.svg -- python -m benchmarks.profile_inference \
-  --artifacts /models --backend onnx --seconds 10
+for backend in lightgbm onnx onnx-nodes; do
+  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    uv run --locked --extra inference --group benchmark python -m benchmarks.profile "$backend"
+done
 ```
 
-[Flamegraph LightGBM](reports/week6/pyspy_lightgbm.svg),
-[flamegraph ONNX](reports/week6/pyspy_onnx.svg). Эти графы включают запуск Python
-и загрузку модели; Python sampling не раскрывает детали нативного C++ kernel.
-[py-spy](https://github.com/benfred/py-spy).
-
-Для ONNX отдельно собран [профиль операторов](reports/week6/ort_nodes.json):
-`TreeEnsembleClassifier`, `Cast` и `Mul` выполнились на `CPUExecutionProvider`.
-Наличие пакета CUDA EP само по себе не доказывает GPU-инференс дерева: при отдельном
-GPU-эксперименте нужно проверять фактическое назначение операторов, перенос данных
-и размер batch. В этом этапе ускорение измеряется на CPU, CUDA-цифр нет.
-
-Проверка кода и реального ONNX-экспорта:
+- [RSS LightGBM](reports/week6/memory_lightgbm.json) и [RSS ONNX Runtime](reports/week6/memory_onnx.json).
+- [Распределение ONNX-операторов по execution providers](reports/week6/ort_nodes.json).
+- [Проверка CUDA](reports/week6/cuda.json). ONNX Runtime 1.23.2 выполнил
+  `TreeEnsembleClassifier` на CPU, хотя `Mul` и перенос данных выполнялись на GPU.
+  В отчёте сравниваются CPU-only и гибридный режимы той же версии ONNX Runtime.
 
 ```bash
-uv run --locked --extra inference pytest
-uv run --locked --extra inference mypy --strict src/
-uv run --locked ruff check src/ benchmarks/
+uv pip install --no-deps --target /tmp/fraud-week6-ort-cuda --index-url https://pypi.org/simple \
+  onnxruntime-gpu==1.23.2 nvidia-cudnn-cu12==9.28.1.4
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=/tmp/fraud-week6-ort-cuda \
+  LD_LIBRARY_PATH=/usr/local/cuda/lib64:/tmp/fraud-week6-ort-cuda/nvidia/cudnn/lib \
+  .venv/bin/python -m benchmarks.profile cuda
+```
+
+Автономный Triton 2.51.0 из `nvidia-pytriton` можно запустить без Docker.
+В этом режиме Python-бэкенд объединяет запросы, передаёт общий batch в ONNX
+Runtime CPU и разбивает результат обратно по запросам. Используется тот же
+ONNX-файл и тот же FastAPI-прокси. Результаты замера относятся к Python-бэкенду
+Triton 2.51.0. Compose запускает отдельную конфигурацию Triton 25.08 с нативным
+ONNX Runtime backend.
+
+```bash
+uv pip install --no-deps --target /tmp/fraud-week6-triton nvidia-pytriton==0.7.0
+uv pip install --no-deps --target /tmp/fraud-week6-triton-numpy numpy==1.26.4
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MPLBACKEND=Agg \
+  uv run --locked --extra inference --group benchmark python -m benchmarks.triton_python \
+  --distribution /tmp/fraud-week6-triton --backend-numpy /tmp/fraud-week6-triton-numpy
+```
+
+[Отчёт автономного Triton](reports/week6/triton_python/summary.md).
+Прямой замер этого варианта включает HTTP V2 до Triton и обработку очереди.
+
+Для профилей стека можно запустить тот же батч под py-spy:
+
+```bash
+for backend in lightgbm onnx; do
+  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    uv run --locked --extra inference --group benchmark py-spy record \
+    --output "reports/week6/pyspy_${backend}.svg" -- \
+    .venv/bin/python -m benchmarks.profile "$backend"
+done
+```
+
+[LightGBM](reports/week6/pyspy_lightgbm.svg) и [ONNX Runtime](reports/week6/pyspy_onnx.svg).
+В этих профилях учитывается запуск Python и импорт библиотек.
+
+### Прямой CUDA-бенчмарк nvForest
+
+`benchmarks.forest` загружает тот же `lightgbm.txt` в nvForest с
+`device="gpu"`. В замер включены обе передачи через границу CPU/GPU.
+Готовые [результаты nvForest](reports/week6/nvforest.json) получены на
+RTX 5080 Laptop GPU с CUDA Toolkit 12.9, nvForest 26.10.0 и CuPy 14.2.0.
+
+```bash
+uv pip install --target /tmp/fraud-week6-forest --index-url https://pypi.org/simple \
+  nvforest-cu12==26.10.0 cupy-cuda12x==14.2.0
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_PATH=/usr/local/cuda \
+  LD_LIBRARY_PATH=/usr/local/cuda/lib64 PYTHONPATH=/tmp/fraud-week6-forest \
+  .venv/bin/python -m benchmarks.forest
 ```

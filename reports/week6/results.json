@@ -1,0 +1,443 @@
+{
+  "timestamp_utc": "2026-12-03T16:16:53.234366+00:00",
+  "host": "Linux-6.17.0-22-generic-x86_64-with-glibc2.39",
+  "cpu": "x86_64",
+  "python": "3.12.3",
+  "packages": {
+    "httpx": "0.29.0",
+    "numpy": "2.4.6",
+    "onnxruntime": "1.32.0",
+    "lightgbm": "4.7.0",
+    "uvicorn": "0.55.0"
+  },
+  "manifest": {
+    "model_version": "1",
+    "feature_names": [
+      "amount",
+      "tx_count_1h",
+      "tx_sum_1h",
+      "tx_sum_24h",
+      "tx_count_24h",
+      "avg_amount_7d",
+      "is_new_merchant",
+      "hour_of_day",
+      "day_of_week"
+    ],
+    "classes": [
+      0,
+      1
+    ],
+    "exported_at_utc": "2026-12-03T16:16:53.231441+00:00",
+    "parity_rows": 2000,
+    "max_abs_error": 3.341143877677588e-07,
+    "decision_mismatches_at_0_5": 0,
+    "packages": {
+      "lightgbm": "4.7.0",
+      "onnx": "1.22.0",
+      "onnxmltools": "1.16.0",
+      "onnxruntime": "1.32.0",
+      "numpy": "2.4.6"
+    },
+    "sha256": {
+      "model.onnx": "a20c42dd982bf0308833ae21b27afc9658efc41db70e73b3f9db36ce44706e1d",
+      "lightgbm.txt": "1dc6b232ee1356bb3b130d7000b10544adb6c7584aad2ff70ec610618f281865"
+    },
+    "source": "benchmarks.run synthetic fixture, seed 42",
+    "training_rows": 8000
+  },
+  "input_sha256": "053354af31751c6e75e8eb4b9220727c72bb0db500b27c7298e80a9d39ac239a",
+  "backends": [
+    "lightgbm",
+    "onnx"
+  ],
+  "duration": 10,
+  "warmup": 3,
+  "http": [
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-1-1-1.npz",
+      "requests": 15429,
+      "seconds": 10.001037295,
+      "p99_ms": 1.2472487999999997,
+      "tx_per_s": 1542.7399723540377,
+      "backend": "lightgbm",
+      "users": 1,
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-1-1-32.npz",
+      "requests": 10688,
+      "seconds": 10.001550312,
+      "p99_ms": 1.6006957299999998,
+      "tx_per_s": 34196.29850680693,
+      "backend": "lightgbm",
+      "users": 1,
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-1-8-1.npz",
+      "requests": 15302,
+      "seconds": 10.003949599,
+      "p99_ms": 17.57790041999998,
+      "tx_per_s": 1529.595870967762,
+      "backend": "lightgbm",
+      "users": 8,
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-1-8-32.npz",
+      "requests": 12831,
+      "seconds": 10.005568855,
+      "p99_ms": 18.920253500000083,
+      "tx_per_s": 41036.34745313039,
+      "backend": "lightgbm",
+      "users": 8,
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-1-1-1.npz",
+      "requests": 13916,
+      "seconds": 10.001066443,
+      "p99_ms": 1.3465298,
+      "tx_per_s": 1391.4516096171087,
+      "backend": "onnx",
+      "users": 1,
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-1-1-32.npz",
+      "requests": 11396,
+      "seconds": 10.001242824,
+      "p99_ms": 1.4788606999999985,
+      "tx_per_s": 36462.66833206928,
+      "backend": "onnx",
+      "users": 1,
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-1-8-1.npz",
+      "requests": 15375,
+      "seconds": 10.007981303,
+      "p99_ms": 19.3339357,
+      "tx_per_s": 1536.2738532885928,
+      "backend": "onnx",
+      "users": 8,
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-1-8-32.npz",
+      "requests": 13451,
+      "seconds": 10.003001547,
+      "p99_ms": 19.261941,
+      "tx_per_s": 43030.284257937645,
+      "backend": "onnx",
+      "users": 8,
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-2-1-1.npz",
+      "requests": 16644,
+      "seconds": 10.001613373,
+      "p99_ms": 1.3457080899999998,
+      "tx_per_s": 1664.1315135147647,
+      "backend": "onnx",
+      "users": 1,
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-2-1-32.npz",
+      "requests": 9712,
+      "seconds": 10.001942736,
+      "p99_ms": 1.6234777799999998,
+      "tx_per_s": 31072.3634600901,
+      "backend": "onnx",
+      "users": 1,
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-2-8-1.npz",
+      "requests": 16157,
+      "seconds": 10.006394963,
+      "p99_ms": 17.55527952000002,
+      "tx_per_s": 1614.6674261552432,
+      "backend": "onnx",
+      "users": 8,
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-2-8-32.npz",
+      "requests": 13316,
+      "seconds": 10.007619118,
+      "p99_ms": 18.568567500000036,
+      "tx_per_s": 42578.75874128567,
+      "backend": "onnx",
+      "users": 8,
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-2-1-1.npz",
+      "requests": 17103,
+      "seconds": 10.001724533,
+      "p99_ms": 1.2346736999999999,
+      "tx_per_s": 1710.0051039768023,
+      "backend": "lightgbm",
+      "users": 1,
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-2-1-32.npz",
+      "requests": 9451,
+      "seconds": 10.000760827,
+      "p99_ms": 1.697842,
+      "tx_per_s": 30240.89919073914,
+      "backend": "lightgbm",
+      "users": 1,
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-2-8-1.npz",
+      "requests": 15123,
+      "seconds": 10.004354492,
+      "p99_ms": 18.56951252000004,
+      "tx_per_s": 1511.6417568063123,
+      "backend": "lightgbm",
+      "users": 8,
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-2-8-32.npz",
+      "requests": 12992,
+      "seconds": 10.004777624,
+      "p99_ms": 18.06106974000002,
+      "tx_per_s": 41554.54679998992,
+      "backend": "lightgbm",
+      "users": 8,
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-3-1-1.npz",
+      "requests": 16266,
+      "seconds": 10.00216024,
+      "p99_ms": 1.3026826500000002,
+      "tx_per_s": 1626.2486912527208,
+      "backend": "lightgbm",
+      "users": 1,
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-3-1-32.npz",
+      "requests": 10663,
+      "seconds": 10.000891262,
+      "p99_ms": 1.5251267199999978,
+      "tx_per_s": 34118.55914247416,
+      "backend": "lightgbm",
+      "users": 1,
+      "batch": 32,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-3-8-1.npz",
+      "requests": 15012,
+      "seconds": 10.00387414,
+      "p99_ms": 18.091858349999992,
+      "tx_per_s": 1500.6186393304624,
+      "backend": "lightgbm",
+      "users": 8,
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-lightgbm-3-8-32.npz",
+      "requests": 12712,
+      "seconds": 10.005197664,
+      "p99_ms": 18.661440039999928,
+      "tx_per_s": 40657.267718324205,
+      "backend": "lightgbm",
+      "users": 8,
+      "batch": 32,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-3-1-1.npz",
+      "requests": 17509,
+      "seconds": 10.00188054,
+      "p99_ms": 1.0273097599999992,
+      "tx_per_s": 1750.570798159123,
+      "backend": "onnx",
+      "users": 1,
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-3-1-32.npz",
+      "requests": 10038,
+      "seconds": 10.001023692,
+      "p99_ms": 1.6222888999999983,
+      "tx_per_s": 32118.312074087626,
+      "backend": "onnx",
+      "users": 1,
+      "batch": 32,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-3-8-1.npz",
+      "requests": 15723,
+      "seconds": 10.007105537,
+      "p99_ms": 18.598153120000006,
+      "tx_per_s": 1571.1835896869688,
+      "backend": "onnx",
+      "users": 8,
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/http-onnx-3-8-32.npz",
+      "requests": 13830,
+      "seconds": 10.002850353,
+      "p99_ms": 18.319210749999964,
+      "tx_per_s": 44243.38907232276,
+      "backend": "onnx",
+      "users": 8,
+      "batch": 32,
+      "repeat": 3
+    }
+  ],
+  "micro": [
+    {
+      "raw_timings": "reports/week6/raw/micro-lightgbm-1-1.npz",
+      "requests": 53878,
+      "seconds": 1.000008793,
+      "p99_ms": 0.027700689999999986,
+      "tx_per_s": 53877.526254911645,
+      "backend": "lightgbm",
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-lightgbm-1-32.npz",
+      "requests": 7172,
+      "seconds": 1.000127929,
+      "p99_ms": 0.15319535,
+      "tx_per_s": 229474.64353832678,
+      "backend": "lightgbm",
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-onnx-1-1.npz",
+      "requests": 146790,
+      "seconds": 1.000004968,
+      "p99_ms": 0.010733109999999987,
+      "tx_per_s": 146789.2707509029,
+      "backend": "onnx",
+      "batch": 1,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-onnx-1-32.npz",
+      "requests": 10213,
+      "seconds": 1.000061041,
+      "p99_ms": 0.10474151999999999,
+      "tx_per_s": 326796.0520421873,
+      "backend": "onnx",
+      "batch": 32,
+      "repeat": 1
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-onnx-2-1.npz",
+      "requests": 150032,
+      "seconds": 1.000004417,
+      "p99_ms": 0.007592690000000003,
+      "tx_per_s": 150031.3373115831,
+      "backend": "onnx",
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-onnx-2-32.npz",
+      "requests": 10088,
+      "seconds": 1.000048421,
+      "p99_ms": 0.10626464999999999,
+      "tx_per_s": 322800.36968329956,
+      "backend": "onnx",
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-lightgbm-2-1.npz",
+      "requests": 51213,
+      "seconds": 1.000005223,
+      "p99_ms": 0.028865759999999994,
+      "tx_per_s": 51212.73251589807,
+      "backend": "lightgbm",
+      "batch": 1,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-lightgbm-2-32.npz",
+      "requests": 6847,
+      "seconds": 1.000093661,
+      "p99_ms": 0.16481938000000002,
+      "tx_per_s": 219083.4804221402,
+      "backend": "lightgbm",
+      "batch": 32,
+      "repeat": 2
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-lightgbm-3-1.npz",
+      "requests": 57060,
+      "seconds": 1.000001417,
+      "p99_ms": 0.020292819999999993,
+      "tx_per_s": 57059.91914609457,
+      "backend": "lightgbm",
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-lightgbm-3-32.npz",
+      "requests": 7372,
+      "seconds": 1.000102022,
+      "p99_ms": 0.14892669,
+      "tx_per_s": 235879.93505726557,
+      "backend": "lightgbm",
+      "batch": 32,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-onnx-3-1.npz",
+      "requests": 131169,
+      "seconds": 1.000007545,
+      "p99_ms": 0.010896319999999992,
+      "tx_per_s": 131168.01033736198,
+      "backend": "onnx",
+      "batch": 1,
+      "repeat": 3
+    },
+    {
+      "raw_timings": "reports/week6/raw/micro-onnx-3-32.npz",
+      "requests": 9002,
+      "seconds": 1.000092073,
+      "p99_ms": 0.12144787,
+      "tx_per_s": 288037.47952514765,
+      "backend": "onnx",
+      "batch": 32,
+      "repeat": 3
+    }
+  ]
+}

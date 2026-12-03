@@ -1,0 +1,25 @@
+{
+  "runtime": "1.32.0",
+  "available": [
+    "AzureExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "requested": [
+    "CPUExecutionProvider"
+  ],
+  "enabled": [
+    "CPUExecutionProvider"
+  ],
+  "operators": [
+    {
+      "operator": "Mul",
+      "provider": "CPUExecutionProvider",
+      "calls": 10
+    },
+    {
+      "operator": "TreeEnsembleClassifier",
+      "provider": "CPUExecutionProvider",
+      "calls": 10
+    }
+  ]
+}
