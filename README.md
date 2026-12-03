@@ -782,8 +782,7 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_PATH=/usr/local/cuda \
 Подключён [Credit Card Transactions Fraud Detection — Kartik Shenoy](https://www.kaggle.com/datasets/kartik2112/fraud-detection),
 версия 1, CC0: Public Domain. Это опубликованный внешний benchmark, созданный
 [Sparkov](https://github.com/namebrandon/Sparkov_Data_Generation), **тоже симуляция,
-а не реальные операции клиентов банка**. Здесь решается задача антифрода, а не
-кредитного скоринга вероятности невозврата кредита. Sparkov подходит существующему
+а не реальные операции клиентов банка**. Здесь решается задача антифрода. Sparkov подходит существующему
 контракту: есть повторяющиеся карты, merchant, время, суммы и фрод-метки.
 
 Исходные файлы уже скачаны в проект; `data/` исключён из Git. В репозитории
