@@ -135,6 +135,22 @@ services:
     profiles:
       - onnx
 
+  api-sparkov:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8020:8000"
+    environment:
+      MLFLOW_TRACKING_URI: http://host.docker.internal:5000
+      MODEL_NAME: fraud-lightgbm-sparkov
+      MODEL_STAGE: Staging
+      FRAUD_THRESHOLD: "0.5"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    profiles:
+      - dataset
+
   api:
     build:
       context: .

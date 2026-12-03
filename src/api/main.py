@@ -82,12 +82,13 @@ def load_registry_model(tracking_uri: str, stage: str) -> LoadedModel:
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_registry_uri(tracking_uri)
     client: MlflowClient = MlflowClient(tracking_uri=tracking_uri, registry_uri=tracking_uri)
-    versions: list[ModelVersion] = client.get_latest_versions(MODEL_NAME, stages=[stage])
+    model_name = os.getenv("MODEL_NAME", MODEL_NAME)
+    versions: list[ModelVersion] = client.get_latest_versions(model_name, stages=[stage])
     if not versions:
-        raise ValueError(f"В Registry нет модели {MODEL_NAME} на стадии {stage}")
+        raise ValueError(f"В Registry нет модели {model_name} на стадии {stage}")
     version: str = str(versions[0].version)
     # Разрешаем stage в конкретную версию, чтобы метаданные совпадали с артефактом.
-    model: object = mlflow.lightgbm.load_model(f"models:/{MODEL_NAME}/{version}")
+    model: object = mlflow.lightgbm.load_model(f"models:/{model_name}/{version}")
     if not callable(getattr(model, "predict_proba", None)):
         raise ValueError("В Registry ожидается LGBMClassifier с predict_proba")
     if getattr(model, "feature_name_", None) != list(FEATURE_NAMES):
@@ -141,7 +142,10 @@ def create_app() -> FastAPI:
             state.model = loaded.model
             state.version = loaded.version
             logger.info(
-                "Загружена модель %s, stage=%s, версия=%s", MODEL_NAME, stage, state.version
+                "Загружена модель %s, stage=%s, версия=%s",
+                os.getenv("MODEL_NAME", MODEL_NAME),
+                stage,
+                state.version,
             )
         except Exception as exc:
             logger.warning("Модель не загружена; /score вернёт 503: %s", exc)

@@ -191,3 +191,22 @@ def test_registry_resolves_stage_to_immutable_version(
     assert loaded.version == "7"
     client.get_latest_versions.assert_called_once_with(MODEL_NAME, stages=["Staging"])
     flow.lightgbm.load_model.assert_called_once_with(f"models:/{MODEL_NAME}/7")
+
+
+def test_registry_can_select_dataset_model_without_changing_default(
+    monkeypatch: pytest.MonkeyPatch, mock_model: MagicMock
+) -> None:
+    monkeypatch.setenv("MODEL_NAME", "fraud-lightgbm-sparkov")
+    client = MagicMock()
+    client.get_latest_versions.return_value = [MagicMock(version="1")]
+    monkeypatch.setattr(api, "MlflowClient", MagicMock(return_value=client))
+    flow = MagicMock()
+    flow.lightgbm.load_model.return_value = mock_model
+    monkeypatch.setattr(api, "mlflow", flow)
+
+    loaded = api.load_registry_model("http://mlflow.invalid:5000", "Staging")
+
+    assert loaded.version == "1"
+    assert MODEL_NAME == "fraud-lightgbm"
+    client.get_latest_versions.assert_called_once_with("fraud-lightgbm-sparkov", stages=["Staging"])
+    flow.lightgbm.load_model.assert_called_once_with("models:/fraud-lightgbm-sparkov/1")

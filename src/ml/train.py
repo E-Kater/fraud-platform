@@ -1,5 +1,6 @@
 """Обучение baseline LightGBM и регистрация артефакта в MLflow."""
 
+import argparse
 import csv
 import logging
 import math
@@ -167,7 +168,9 @@ def recall_at_fpr(y_true: Sequence[int], y_proba: Sequence[float], max_fpr: floa
     return best_recall
 
 
-def train_model(dataset_path: Path = DATASET_PATH) -> tuple[str, dict[str, float]]:
+def train_model(
+    dataset_path: Path = DATASET_PATH, *, model_name: str = MODEL_NAME
+) -> tuple[str, dict[str, float]]:
     logger: logging.Logger = logging.getLogger(__name__)
     features: DataFrame
     labels: list[int]
@@ -230,7 +233,7 @@ def train_model(dataset_path: Path = DATASET_PATH) -> tuple[str, dict[str, float
     tracking_uri: str = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_registry_uri(tracking_uri)
-    mlflow.set_experiment(MODEL_NAME)
+    mlflow.set_experiment(model_name)
     with mlflow.start_run(run_name="lgbm-baseline"):
         mlflow.log_params({**params, **split_params})
         mlflow.log_param("random_state", 42)
@@ -241,7 +244,7 @@ def train_model(dataset_path: Path = DATASET_PATH) -> tuple[str, dict[str, float
         model_info: ModelInfo = mlflow.lightgbm.log_model(
             classifier,
             artifact_path="model",
-            registered_model_name=MODEL_NAME,
+            registered_model_name=model_name,
             metadata={"feature_names": list(FEATURES)},
             signature=infer_signature(x_train, train_probabilities[:, 1]),
             input_example=x_train.head(3),
@@ -250,19 +253,24 @@ def train_model(dataset_path: Path = DATASET_PATH) -> tuple[str, dict[str, float
             raise ValueError("MLflow не вернул версию зарегистрированной модели")
         version: str = str(model_info.registered_model_version)
     logger.info(
-        "Модель зарегистрирована: fraud-lightgbm, версия %s, PR-AUC=%.2f",
+        "Модель зарегистрирована: %s, версия %s, PR-AUC=%.2f",
+        model_name,
         version,
         metrics["pr_auc"],
     )
     return version, metrics
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, default=DATASET_PATH)
+    parser.add_argument("--model-name", default=MODEL_NAME)
+    args = parser.parse_args(argv)
     load_dotenv(PROJECT_ROOT / ".env")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logger: logging.Logger = logging.getLogger(__name__)
     try:
-        train_model()
+        train_model(args.dataset, model_name=args.model_name)
     except (OSError, ValueError, MlflowException, LightGBMError) as exc:
         logger.error("Обучение не выполнено: %s", exc)
         raise SystemExit(1) from exc

@@ -1,5 +1,6 @@
 """Выгрузка транзакций и исторических фич в CSV."""
 
+import argparse
 import asyncio
 import csv
 import logging
@@ -115,7 +116,7 @@ async def write_dataset(rows: AsyncIterable[Mapping[str, object]], output_path: 
         logger.info("Датасет сохранён: %s", output_path)
 
 
-async def build_dataset() -> None:
+async def build_dataset(output_path: Path = OUTPUT_PATH) -> None:
     load_dotenv(PROJECT_ROOT / ".env")
     query: str = get_named_query(SQL_PATH.read_text(encoding="utf-8"), "build_dataset")
     database_url: str = os.getenv(
@@ -131,16 +132,19 @@ async def build_dataset() -> None:
                     {column: row[column] for column in DATASET_COLUMNS}
                     async for row in result.mappings()
                 )
-                await write_dataset(rows, OUTPUT_PATH)
+                await write_dataset(rows, output_path)
     finally:
         await engine.dispose()
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=OUTPUT_PATH)
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logger: logging.Logger = logging.getLogger(__name__)
     try:
-        asyncio.run(build_dataset())
+        asyncio.run(build_dataset(args.output))
     except (OSError, SQLAlchemyError, ValueError) as exc:
         logger.error("Не удалось собрать датасет: %s", exc)
         raise SystemExit(1) from exc

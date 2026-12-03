@@ -5,6 +5,10 @@
 Postgres, LightGBM + MLflow Registry, API скоринга с ONNX и потоковая аналитика ClickHouse.
 `is_fraud` — синтетическая метка по эвристике; `is_fraud_predicted` — решение модели.
 
+Генератор поддерживает `--source synthetic` (по умолчанию) и `--source sparkov`
+для replay публичного датасета. Сквозной запуск описан в разделе
+[«Публичный датасет: недели 1–4»](#публичный-датасет-недели-14).
+
 ## Требования
 
 - Python 3.11+.
@@ -771,4 +775,186 @@ uv pip install --target /tmp/fraud-week6-forest --index-url https://pypi.org/sim
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_PATH=/usr/local/cuda \
   LD_LIBRARY_PATH=/usr/local/cuda/lib64 PYTHONPATH=/tmp/fraud-week6-forest \
   .venv/bin/python -m benchmarks.forest
+```
+
+## Публичный датасет: недели 1–4
+
+Подключён [Credit Card Transactions Fraud Detection — Kartik Shenoy](https://www.kaggle.com/datasets/kartik2112/fraud-detection),
+версия 1, CC0: Public Domain. Это опубликованный внешний benchmark, созданный
+[Sparkov](https://github.com/namebrandon/Sparkov_Data_Generation), **тоже симуляция,
+а не реальные операции клиентов банка**. Здесь решается задача антифрода, а не
+кредитного скоринга вероятности невозврата кредита. Sparkov подходит существующему
+контракту: есть повторяющиеся карты, merchant, время, суммы и фрод-метки.
+
+Исходные файлы уже скачаны в проект; `data/` исключён из Git. В репозитории
+сохранён [паспорт источника с SHA-256 и статистикой](datasets/sparkov/source.json).
+Скачать заново или проверить локальную копию:
+
+```bash
+uv run --locked python -m src.datasets.download
+```
+
+Команда не требует Kaggle token. Загружается официальный архив, проверяются
+версия и SHA-256 двух исходных CSV. Повторный запуск проверяет кеш и не скачивает
+данные заново. Исходный train не везде отсортирован: SQLite сортирует проекцию
+на диске, без загрузки полного датасета в RAM, без балансировки и отбора по меткам.
+Готовые файлы сортируются по `trans_date_trans_time, trans_num`.
+
+| Файл в `data/public/sparkov/` | Назначение | Строк | Фрод |
+|---|---|---:|---:|
+| `fraudTrain.csv` | Полный оригинал train | 1296675 | 7506 |
+| `fraudTest.csv` | Полный оригинал final test | 555719 | 2145 |
+| `train.csv` | Отсортированная проекция train для replay | 1296675 | 7506 |
+| `test.csv` | Отсортированная проекция final test | 555719 | 2145 |
+
+### Совместимость и изоляция
+
+Обычная команда генератора продолжает отправлять бесконечную синтетику в
+`transactions`, с RUB и прежними правилами. Явный эквивалент:
+
+```bash
+uv run --locked python -m src.producer.generator --source synthetic
+```
+
+Для Sparkov добавлен `--source sparkov`. Режим конечный: по окончании файла
+процесс завершается; `--limit` ограничивает число событий, `--interval` задаёт
+задержку. Без `--interval` replay идёт без искусственных пауз. В режиме синтетики
+прежняя случайная задержка 0.05–0.3 с сохранена.
+
+| Поле платформы | Откуда берётся в Sparkov |
+|---|---|
+| `event_id` | Детерминированный UUIDv5 от `trans_num`, отдельный namespace |
+| `user_id` | `sparkov:` + SHA-256 `cc_num`, без номера карты в сообщениях |
+| `merchant_id` | `sparkov:` + исходный `merchant` |
+| `amount` | Исходный `amt`, без пересчёта и конвертации валют |
+| `currency` | USD — явная договорённость адаптера для этого набора |
+| `timestamp` | `trans_date_trans_time`; наивные часы источника интерпретируются как UTC |
+| `is_fraud` | Исходная метка 0/1; правила нашего генератора не применяются |
+
+`FORCE_HOUR` в этом режиме не используется. Исторические даты и интервалы
+сохраняются. Поле `unix_time` не используется: его эпоха в источнике расходится
+с календарной колонкой. Неизвестный часовой пояс не восстанавливается из данных.
+Повторная отправка даёт те же event_id и не увеличивает число строк Postgres.
+Kafka key — user_id, чтобы сохранить порядок событий одной карты в partition.
+
+Для полного прогона используются **отдельные** `transactions-sparkov`,
+`fraud_sparkov`, файл фич и модель `fraud-lightgbm-sparkov`. Активные данные,
+CSV и Staging-модель основного сценария не заменяются. Имена топика и БД нельзя
+путать с обычным consumer: используйте команды ниже целиком.
+
+### Неделя 1: Kafka → Pydantic → Postgres
+
+```bash
+docker compose up -d kafka postgres
+uv run --locked python -m src.datasets.setup
+```
+
+Setup создаёт отдельную БД с той же схемой и отдельный Kafka-топик, не очищая
+существующие данные. Нужен локальный пользователь Postgres с правом CREATE DATABASE
+(стандартный `fraud` из Compose подходит).
+
+Терминал 1 — consumer:
+
+```bash
+DATABASE_URL=postgresql+asyncpg://fraud:fraud@localhost:5432/fraud_sparkov \
+KAFKA_TOPIC=transactions-sparkov KAFKA_GROUP_ID=fraud-sparkov-v1 \
+  uv run --locked python -m src.consumer.main
+```
+
+Терминал 2 — replay первых 20 тысяч событий:
+
+```bash
+uv run --locked python -m src.producer.generator --source sparkov --limit 20000
+```
+
+Проверка после обработки всех сообщений:
+
+```bash
+docker compose exec -T postgres psql -U fraud -d fraud_sparkov -c \
+  "SELECT count(*), count(*) FILTER (WHERE is_fraud) AS fraud, min(timestamp), max(timestamp) FROM transactions;"
+```
+
+На чистой БД ожидается 20000 строк, 150 фрод-событий, период 1–13 января 2019.
+Повторите replay: число строк останется прежним. Для всей обучающей части уберите
+`--limit`; потребуется больше времени. Дополнительные параметры: `--dataset-path`
+для другого подготовленного Sparkov CSV и `--topic` для другого топика.
+
+### Неделя 2: исходные rolling-фичи без изменения SQL
+
+Дождитесь сохранения всех сообщений. Отдельная БД обеспечивает изоляцию истории
+и валют. Укажите отдельный выходной файл:
+
+```bash
+DATABASE_URL=postgresql+asyncpg://fraud:fraud@localhost:5432/fraud_sparkov \
+  uv run --locked python -m src.features.build_dataset --output data/public/sparkov/features.csv
+```
+
+`data/dataset.csv` остаётся файлом исходного сценария. Порядок девяти фич,
+исключение текущего timestamp и вся логика SQL сохраняются.
+
+### Неделя 3: LightGBM + MLflow + временной holdout
+
+MLflow должен быть запущен по прежней инструкции:
+
+```bash
+uv run --locked python -m src.ml.train \
+  --dataset data/public/sparkov/features.csv --model-name fraud-lightgbm-sparkov
+```
+
+Модель и MLflow experiment имеют отдельное имя. Сплит остаётся временным:
+ранние ~80% — train, поздние ~20% — test, без разделения одинаковых timestamps.
+Для этого smoke-прогона используется только префикс исходного train. Официальный
+`fraudTest.csv` не участвует в обучении и сохраняется для отдельной финальной оценки;
+метрики ниже не являются результатом на полном официальном test.
+
+После обучения **подставьте номер версии из логов вместо 1**:
+
+```bash
+uv run --locked python scripts/promote_model.py --name fraud-lightgbm-sparkov --version 1
+```
+
+Перевод затронет только отдельную модель Sparkov. `FRAUD_THRESHOLD=0.5` остаётся
+демонстрационным порогом: PR-AUC и recall при FPR≤1% не означают, что API-порог 0.5 оптимален.
+
+### Неделя 4: отдельный Docker API
+
+```bash
+docker compose --profile dataset up -d --build api-sparkov
+curl http://localhost:8020/health
+curl --fail http://localhost:8020/score -H 'Content-Type: application/json' \
+  --data-binary @datasets/sparkov/score-example.json
+```
+
+Ожидается `model_loaded: true`, `/score` возвращает 200 и версию Sparkov-модели.
+Порт 8020 отделён от основного API (8000) и ONNX API (8010). Пример запроса взят
+из реально рассчитанных фич этой выборки, метка в запрос не передаётся.
+Для запуска без Docker можно задать `MODEL_NAME=fraud-lightgbm-sparkov` в окружении
+Uvicorn; по умолчанию API продолжает загружать `fraud-lightgbm`.
+
+### Результат проверки
+
+[Машиночитаемый отчёт](reports/datasets/sparkov.json): 20000 исходных событий
+и 100 повторов прошли Kafka → Pydantic → Postgres, в БД осталось 20000 уникальных
+строк. Построены фичи для всех событий; у 2237 строк есть история за предыдущий час.
+Исходная `fraud_db` сохранила свои 2258 строк.
+
+| Проверочный временной сплит | Значение |
+|---|---:|
+| Train / test | 16000 / 4000 |
+| Фрод в train / test | 103 / 47 |
+| PR-AUC (average precision) | 0.7289 |
+| ROC-AUC | 0.9662 |
+| recall@FPR≤1% | 0.7234 |
+
+При фиксированном пороге API 0.5 на том же test получены recall **0.5957**
+и FPR **0.00304** (0.304%). Это отдельная рабочая точка; recall@FPR≤1% описывает
+тестовую кривую. Подбор порога на test и изменение настройки API не выполнялись.
+
+Это результат малого временного среза симулированного датасета с 47 положительными
+примерами в test, а не подтверждение качества на реальных банковских операциях.
+Тесты адаптера, порядка времени, исходных меток, идемпотентности идентификаторов
+и сохранения режима синтетики:
+
+```bash
+uv run --locked pytest tests/test_sparkov.py tests/test_train.py tests/test_api.py
 ```

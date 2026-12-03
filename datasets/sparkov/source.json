@@ -1,0 +1,49 @@
+{
+  "dataset": "kartik2112/fraud-detection",
+  "version": 1,
+  "source_url": "https://www.kaggle.com/datasets/kartik2112/fraud-detection",
+  "download_url": "https://www.kaggle.com/api/v1/datasets/download/kartik2112/fraud-detection",
+  "license": "CC0: Public Domain",
+  "description": "Simulated Credit Card Transactions generated using Sparkov",
+  "provenance": "Published synthetic transactions generated with Sparkov; not bank customer data",
+  "downloaded_at_utc": "2026-12-03T16:51:16.962050+00:00",
+  "archive_bytes": 211766662,
+  "sha256": {
+    "fraudTrain.csv": "fd7139200dbfcbed0b6742bbe05a4f1abce532c4fef20918228a651647a3e75d",
+    "fraudTest.csv": "12d553ab19440c752d2531ee1af44bb64f12cc3d3839f1649f19e81c230545f0"
+  },
+  "files": {
+    "fraudTrain.csv": 351238196,
+    "fraudTest.csv": 150354339
+  },
+  "replay": {
+    "train.csv": {
+      "rows": 1296675,
+      "fraud": 7506,
+      "fraud_rate": 0.005788651743883394,
+      "first_timestamp": "2019-01-01 00:00:18",
+      "last_timestamp": "2020-06-21 12:13:37",
+      "card_ids": 983,
+      "source_was_chronological": false,
+      "sort_key": [
+        "trans_date_trans_time",
+        "trans_num"
+      ],
+      "sha256": "0f5804d34caeabb48300d807a6859e51f79da1a3e6648f496738be42cd6669ba"
+    },
+    "test.csv": {
+      "rows": 555719,
+      "fraud": 2145,
+      "fraud_rate": 0.0038598644278853163,
+      "first_timestamp": "2020-06-21 12:14:25",
+      "last_timestamp": "2020-12-31 23:59:34",
+      "card_ids": 924,
+      "source_was_chronological": true,
+      "sort_key": [
+        "trans_date_trans_time",
+        "trans_num"
+      ],
+      "sha256": "b84060532a44ed9b4c840f861d0e2ae5d4f90df9c06b98fe274f1055ce7dc1b5"
+    }
+  }
+}

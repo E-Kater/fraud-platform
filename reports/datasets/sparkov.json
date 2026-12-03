@@ -1,0 +1,68 @@
+{
+  "dataset": "kartik2112/fraud-detection",
+  "dataset_version": 1,
+  "provenance": "Published Sparkov simulation, not real bank data",
+  "scope": "First 20000 chronological rows of fraudTrain.csv; final fraudTest.csv untouched",
+  "database": "fraud_sparkov",
+  "topic": "transactions-sparkov",
+  "consumer_group": "fraud-sparkov-verify-v1",
+  "published_messages": 20100,
+  "duplicate_redeliveries": 100,
+  "postgres": {
+    "rows": 20000,
+    "unique_events": 20000,
+    "fraud": 150,
+    "invalid_source": 0
+  },
+  "source_rows_sha256": {
+    "fraudTrain.csv": "fd7139200dbfcbed0b6742bbe05a4f1abce532c4fef20918228a651647a3e75d",
+    "fraudTest.csv": "12d553ab19440c752d2531ee1af44bb64f12cc3d3839f1649f19e81c230545f0"
+  },
+  "features": {
+    "rows": 20000,
+    "active_history_rows": 2237,
+    "new_merchant_fraction": 0.97685
+  },
+  "split": {
+    "strategy": "chronological",
+    "train_rows": 16000,
+    "test_rows": 4000,
+    "train_fraud": 103,
+    "test_fraud": 47,
+    "train_end": "2019-01-10T11:59:20+00:00",
+    "test_start": "2019-01-10T12:00:17+00:00"
+  },
+  "model_name": "fraud-lightgbm-sparkov",
+  "model_version": "1",
+  "metrics": {
+    "pr_auc": 0.7289014983872214,
+    "roc_auc": 0.9662254899322357,
+    "recall_at_fpr_1pct": 0.723404255319149
+  },
+  "operational_database_rows_before": 2258,
+  "operational_database_rows_after": 2258,
+  "normalized_replay_matches_verified_source_prefix": true,
+  "example_source_label": 0,
+  "docker_api": {
+    "url": "http://localhost:8020",
+    "health": {
+      "status": "ok",
+      "model_loaded": true
+    },
+    "model_version": "1",
+    "verified_requests": 20,
+    "single_batch_equal": true,
+    "max_abs_error_vs_registered_model": 0.0,
+    "example_response": {
+      "risk_score": 8.502399434252141e-06,
+      "is_fraud_predicted": false,
+      "model_version": "1"
+    }
+  },
+  "api_threshold_evaluation": {
+    "threshold": 0.5,
+    "recall": 0.5957446808510638,
+    "fpr": 0.0030356691120667846,
+    "note": "Fixed demo threshold, not selected on test; separate from recall_at_fpr_1pct"
+  }
+}

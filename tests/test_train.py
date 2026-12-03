@@ -272,6 +272,6 @@ def test_main_exits_one_when_dataset_is_missing(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(train, "train_model", MagicMock(side_effect=FileNotFoundError("нет CSV")))
 
     with pytest.raises(SystemExit) as exc:
-        train.main()
+        train.main([])
 
     assert exc.value.code == 1
