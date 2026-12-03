@@ -66,3 +66,5 @@ select = ["E", "F", "I", "UP", "B"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 asyncio_default_fixture_loop_scope = "function"
+addopts = "-m 'not docker'"
+markers = ["docker: tests requiring docker compose up"]

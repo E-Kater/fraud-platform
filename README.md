@@ -276,3 +276,48 @@ UI: http://localhost:5000. Проверка: `curl http://localhost:5000/health`
 | День + маленькая сумма + история (`amount=1000, tx_count_1h=2`) | < 0.3 | false | Нормальная транзакция |
 
 `FORCE_HOUR=3` позволяет воспроизводимо тестировать ночное правило. fraud_rate 10% — осознанный выбор: чтобы модель выучила сигнал (ROC-AUC 0.81), нужно достаточно позитивов. В проде фрод 0.1–2%, поэтому используется `scale_pos_weight` и PR-AUC, а не accuracy.
+
+## Неделя 4: Docker + compose + тесты API
+
+### Сборка и запуск API
+
+    docker compose --profile api up -d --build
+
+API собирается из multi-stage Dockerfile и публикует порт 8000. MLflow должен
+быть запущен на хосте, а версия модели — находиться в `Staging`.
+
+Проверка:
+
+    curl http://localhost:8000/health
+    # → {"status":"ok","model_loaded":true}
+
+    curl -X POST http://localhost:8000/score -H "Content-Type: application/json" -d '{"amount": 49000, "tx_count_1h": 0, "tx_sum_1h": 0, "tx_sum_24h": 0, "tx_count_24h": 0, "avg_amount_7d": 0, "is_new_merchant": 1, "hour_of_day": 3, "day_of_week": 2}'
+    # → {"risk_score":0.768,"is_fraud_predicted":true,"model_version":"5"}
+
+### Docker-тесты API
+
+Обычный `pytest` исключает тесты с маркером `docker`. Запускайте их отдельно,
+когда API-контейнер и MLflow доступны:
+
+    uv run --locked pytest -m docker
+
+Тесты проверяют загрузку модели, риск для явного фрода и нормальной транзакции.
+Если API недоступен, тесты пропускаются с сообщением `API not running`.
+
+### Остановка
+
+    docker compose --profile api down
+
+### Решения Docker
+
+- `host.docker.internal` указывает из API-контейнера на хост, где работает MLflow;
+  для этого в Compose задан `extra_hosts`.
+- Multi-stage сборка устанавливает зависимости в builder, а runtime получает только
+  `.venv` и код, что уменьшает итоговый образ.
+- Runtime запускает процесс от пользователя `app` (UID 1000), а не от root.
+- В runtime установлен `libgomp1` — библиотека OpenMP, необходимая LightGBM.
+  Импорт LightGBM проверяется при сборке итогового образа. Без этой библиотеки
+  загрузка модели завершается ошибкой `libgomp.so.1: cannot open shared object file`,
+  `/health` возвращает `model_loaded: false`, а `/score` — 503.
+- Профиль `api` оставляет API опциональным: обычный `docker compose up` по-прежнему
+  поднимает только Kafka и Postgres.
