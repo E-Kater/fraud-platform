@@ -239,3 +239,4 @@ __marimo__/
 /artifacts/
 /reports/week6/**/raw/
 /reports/week6/ort_trace*.json
+mlruns/
