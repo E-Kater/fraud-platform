@@ -120,6 +120,77 @@ services:
     profiles:
       - triton
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    profiles:
+      - llm
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/6333;
+          printf 'GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          read -r status <&3;
+          [[ "$$status" == HTTP/*" 200 "* ]]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    profiles:
+      - llm
+
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.11.1}
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: "all"
+    ipc: host
+    ports:
+      - "127.0.0.1:${VLLM_PORT:-8001}:8000"
+    entrypoint: ["vllm", "serve"]
+    command:
+      - Qwen/Qwen2.5-1.5B-Instruct-AWQ
+      - --quantization
+      - awq
+      - --max-model-len
+      - "2048"
+      - --gpu-memory-utilization
+      - "0.5"
+      - --served-model-name
+      - qwen-fraud
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    volumes:
+      - huggingface_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+      start_period: 15m
+    profiles:
+      - llm
+
   api-onnx:
     build:
       context: .
@@ -180,3 +251,6 @@ volumes:
   kafka_data:
   postgres_data:
   clickhouse_data:
+  redis_data:
+  qdrant_storage:
+  huggingface_cache:

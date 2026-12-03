@@ -236,6 +236,7 @@ __marimo__/
 
 # Generated datasets
 /data/
+/feast_repo/data/
 /artifacts/
 /reports/week6/**/raw/
 /reports/week6/ort_trace*.json

@@ -21,6 +21,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from src.api.features_router import router as features_router
+from src.api.llm_router import router as llm_router
 from src.ml.common import (
     FEATURE_NAMES,
     MODEL_NAME,
@@ -230,6 +232,8 @@ def create_app() -> FastAPI:
             )
         )
 
+    application.include_router(features_router)
+    application.include_router(llm_router)
     return application
 
 

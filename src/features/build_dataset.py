@@ -137,6 +137,52 @@ async def build_dataset(output_path: Path = OUTPUT_PATH) -> None:
         await engine.dispose()
 
 
+def export_for_feast(dataset_path: Path, output_path: Path) -> int:
+    """Записывает снимки фич с исходным временем события в UTC."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.csv as arrow_csv
+    import pyarrow.parquet as pq
+
+    from src.features.feast_schema import INTEGER_FEATURES
+
+    column_types = {
+        "user_id": pa.string(),
+        "timestamp": pa.timestamp("us", tz="UTC"),
+        **{
+            name: pa.int64() if name in INTEGER_FEATURES else pa.float32()
+            for name in FEATURE_COLUMNS
+        },
+    }
+    table = arrow_csv.read_csv(
+        dataset_path,
+        convert_options=arrow_csv.ConvertOptions(
+            include_columns=list(column_types),
+            column_types=column_types,
+            strings_can_be_null=False,
+        ),
+    )
+    if not table.num_rows or any(column.null_count for column in table.columns):
+        raise ValueError("Для Feast нужен непустой датасет без NULL")
+    if pc.any(pc.equal(pc.utf8_trim_whitespace(table["user_id"]), "")).as_py():
+        raise ValueError("Пустой user_id в датасете Feast")
+    for name in FEATURE_COLUMNS:
+        if name not in INTEGER_FEATURES and not pc.all(pc.is_finite(table[name])).as_py():
+            raise ValueError(f"Неконечное значение фичи {name}")
+
+    names = ["event_timestamp" if name == "timestamp" else name for name in table.column_names]
+    table = table.rename_columns(names)
+    table = table.append_column("created_timestamp", table["event_timestamp"])
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output_path.parent, prefix=".feast-") as directory:
+        temporary_path = Path(directory) / "features.parquet"
+        pq.write_table(table, temporary_path)
+        temporary_path.replace(output_path)
+    row_count: int = table.num_rows
+    logging.getLogger(__name__).info("Экспорт Feast: %d строк | %s", row_count, output_path)
+    return row_count
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=OUTPUT_PATH)

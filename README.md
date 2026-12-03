@@ -1039,3 +1039,222 @@ MLflow запущен отдельно от Compose; его состояние �
 автоматический скоринг raw-потока, validation/walk-forward и настройка порога,
 оценка на полном Sparkov final test, нагрузка с контролируемой интенсивностью
 и сравнение CPU/GPU на одинаковых больших batch.
+
+## Неделя 7: Feature Store (Feast) + LLM-агент (vLLM + Qdrant)
+
+Feast хранит одну схему девяти фич для исторических выборок и online-выдачи.
+`get_historical_features` выбирает снимок на момент события с point-in-time join.
+Parity-тест сверяет Parquet и материализованный Redis на одном снимке.
+Обучение проекта по-прежнему читает обычный SQL-датасет. Redis хранит последний
+снимок по пользователю и читает поля пачкой через pipeline, что сокращает
+сетевые обращения. Задержка зависит от окружения. [Online store Feast](https://docs.feast.dev/getting-started/components/online-store)
+
+Qdrant хранит 12 учебных правил и 6 синтетических инцидентов в коллекции
+`fraud_knowledge`. FastEmbed строит 384-мерные мультиязычные векторы локально.
+Qdrant поддерживает HNSW, фильтрацию по payload и распределённое развёртывание.
+vLLM обслуживает Qwen2.5-1.5B-Instruct-AWQ и поддерживает continuous batching
+и PagedAttention. [FastEmbed](https://qdrant.github.io/fastembed/examples/Supported_Models/) · [vLLM в Docker](https://docs.vllm.ai/en/v0.11.1/deployment/docker/) · [Модель Qwen AWQ](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-AWQ)
+
+### Архитектура LLM-подсистемы
+
+```mermaid
+flowchart TD
+    Client["Клиент или аналитик"]
+    Score["POST /score<br/>модель скоринга"]
+    Explain["POST /explain<br/>признаки и risk_score"]
+    Verdict["GET /llm/users/{user_id}/verdict"]
+    Health["GET /llm/health"]
+    Client <-->|"Скоринг операции"| Score
+    Client -->|"Передаёт признаки и полученный score"| Explain
+    Client -->|"Передаёт user_id"| Verdict
+    Client --> Health
+
+    Kafka["Kafka<br/>transactions и scored-transactions"]
+    Kafka -->|"Kafka Engine и Materialized View"| CH["ClickHouse<br/>fraud.transactions"]
+    Verdict -->|"Параметризованный SELECT FINAL"| CH
+    CH -->|"Последняя операция, скоринг и окна 1 ч / 24 ч"| Verdict
+
+    Explain --> Safe["Фильтр входных полей"]
+    Verdict --> Safe
+    Safe --> Match["Проверка условий учебных правил"]
+    Match --> Context["Отбор правил и связанных инцидентов"]
+    Match -->|"Только для вердикта<br/>правила и сохранённый скоринг"| Status["Статус проверки"]
+
+    Files["rules.json и incidents.json"]
+    Files -->|"Локальные условия и тексты"| Match
+    Files --> Index["python -m src.llm.rag<br/>FastEmbed"]
+    Index --> Qdrant["Qdrant<br/>fraud_knowledge"]
+    Context <-->|"Поиск по вектору признаков"| Qdrant
+    Context --> Prompt["Сборка промпта и ключа кэша"]
+    Prompt --> Cache["Redis DB 1<br/>кэш объяснений"]
+    Cache -->|"Промах"| VLLM["vLLM<br/>Qwen2.5-1.5B-Instruct-AWQ"]
+    Cache -->|"Попадание"| Guard["Проверка текста"]
+    VLLM --> Guard
+    Guard -->|"Допустимый ответ"| Response["Объяснение и ID правил"]
+    Guard -->|"Запись нового ответа"| Cache
+    Guard -->|"Ответ отклонён"| Fallback["Объяснение по локальным правилам"]
+    Cache -->|"Ошибка Redis"| Fallback
+    VLLM -->|"Ошибка модели"| Fallback
+    Fallback --> Response
+    Response --> Client
+    Status --> Client
+
+    Health -.-> Cache
+    Health -.-> Qdrant
+    Health -.-> VLLM
+```
+
+**Входные API.** `POST /explain` получает признаки и готовый `risk_score`
+от клиента. Клиент может взять оценку из `POST /score`. Для вердикта по
+пользователю backend сам получает признаки активности и сохранённый скоринг
+из ClickHouse. `FINAL` выбирает актуальные версии событий. Если результат
+скоринга ещё не поступил, API передаёт этот факт в объяснение и учитывает
+его при выборе статуса. [Маршруты LLM](src/api/llm_router.py) · [Запрос ClickHouse](src/llm/clickhouse.py)
+
+**Контекст для модели.** Фильтр пропускает числовые признаки и значения из
+справочников. Агент проверяет условия правил в Python, ищет по признакам в
+Qdrant и подбирает учебные инциденты, связанные со сработавшими правилами.
+В промпт входят признаки, оценка скоринга при наличии и найденный контекст.
+`user_id` используется в запросе к ClickHouse и в промпт не передаётся.
+[Агент](src/llm/agent.py) · [Фильтры](src/llm/guardrails.py) · [Индексация и поиск](src/llm/rag.py)
+
+**Генерация и кэш.** vLLM вызывается через OpenAI-совместимый API.
+Агент проверяет текст, в том числе ссылки на правила и наличие персональных
+данных, и сохраняет допустимый результат в Redis на 3600 секунд. Ключ
+учитывает промпт и настройки модели. Поиск контекста выполняется перед
+чтением кэша. Если Qdrant недоступен, модель получает промпт без найденных
+правил и инцидентов. При ошибке Redis или vLLM либо отклонении текста агент
+возвращает шаблонное объяснение. В ответе поля `backend`, `cached` и
+`guardrail_triggered` помогают различить эти случаи. [Клиент vLLM](src/llm/vllm_client.py) · [Агент](src/llm/agent.py)
+
+**Связь с Feast.** Признаки рассчитываются из PostgreSQL и проходят через
+`dataset.csv → Parquet → Feast → Redis (DB 0) → GET /features/{user_id}`.
+Feast обновляет снимки при запуске материализации и выдаёт их в течение часа
+с момента исходной операции. У часовых и суточных окон есть различие в
+семантике. SQL-датасет Feast считает историю **до** операции и исключает
+события с той же меткой времени. Вердикт в ClickHouse включает последнюю
+операцию в окна. При переходе вердикта на Feast понадобится согласовать
+окна и добавить скоринг в снимок. [SQL-расчёт](sql/features.sql) · [Конфигурация Feast](feast_repo/feature_store.yaml)
+
+### Локальный запуск
+
+Для extra `llm` используйте Python 3.11 или 3.12. Для vLLM нужны Docker
+Compose и NVIDIA Container Toolkit. Сервис vLLM использует runtime `nvidia`
+и передаёт ему `NVIDIA_VISIBLE_DEVICES=all`. Эта конфигурация работает с CDI
+через NVIDIA Container Runtime. Если Docker сообщает
+`unknown or invalid runtime name: nvidia`, проверьте список runtime через
+`docker info --format '{{json .Runtimes}}'` и зарегистрируйте `nvidia`
+для вашего Docker Engine. [Настройка NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html#configuring-docker) · [Поддержка CDI](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html)
+
+Хостовые порты привязаны к loopback.
+Если Triton уже слушает порт 8001, выполните `export VLLM_PORT=8004` до запуска
+Compose и API.
+
+При первом запуске vLLM скачивает веса в том `huggingface_cache` и
+инициализирует модель. Для этого healthcheck даёт 15 минут до учёта
+неудачных проверок. Если `up --wait` вернул `unhealthy`, а контейнер
+продолжает скачивать веса, следите за запуском через
+`docker compose --profile llm logs -f vllm`. Контейнер может перейти в
+`healthy` после успешной проверки `/health`.
+
+По умолчанию Compose загружает `vllm/vllm-openai:v0.11.1` из Docker Hub.
+Для образа NVIDIA NGC задайте `VLLM_IMAGE=nvcr.io/nvidia/vllm:26.01-py3`.
+Если NGC возвращает `403 Forbidden`, проверьте доступ к образу и при
+необходимости войдите через `docker login nvcr.io --username '$oauthtoken'`,
+указав ключ NGC в качестве пароля. [Документация NVIDIA NGC](https://docs.nvidia.com/ngc/latest/ngc-user-guide.html)
+
+```bash
+uv sync --locked --extra llm
+docker compose --profile llm up -d --wait redis qdrant vllm
+
+# Сначала подготовьте актуальный data/dataset.csv обычным SQL-пайплайном.
+uv run --locked --extra llm python scripts/export_feast.py
+uv run --locked --extra llm feast -c feast_repo apply
+uv run --locked --extra llm python scripts/feast_materialize.py
+
+# Первая индексация скачивает модель эмбеддингов. Повтор обновляет те же ID.
+uv run --locked --extra llm python -m src.llm.rag
+uv run --locked --extra llm uvicorn src.api.main:app --port 8000
+```
+
+`scripts/feast_materialize.py` также применяет определения Feast, поэтому
+ручной вызов `feast apply` можно опустить. Для одного Feast достаточно
+`docker compose --profile llm up -d --wait redis`. Хост, порты и модели LLM
+можно переопределить через `QDRANT_URL`, `VLLM_BASE_URL`, `VLLM_MODEL` и
+`LLM_REDIS_URL`; Feast использует `feast_repo/feature_store.yaml`.
+
+```bash
+curl -fsS http://localhost:8000/features/health
+curl -fsS http://localhost:8000/features/user_42
+curl -fsS http://localhost:8000/llm/health
+curl -fsS http://localhost:8000/explain \
+  -H 'Content-Type: application/json' \
+  -d '{"transaction":{"amount":65000,"currency":"RUB","hour_of_day":3,"is_new_merchant":1},"risk_score":0.86}'
+```
+
+- TTL FeatureView составляет 1 час. API проверяет время исходного события и
+  возвращает пустые фичи для отсутствующих, просроченных и недоступных снимков.
+  Для примера `user_42` нужен снимок этого пользователя за последний час.
+  Поля `amount` и `is_new_merchant` относятся к операции, по которой сделан снимок.
+  Материализация запускается вручную, в production её можно планировать в Airflow.
+- `/explain` описывает уже рассчитанную оценку риска. Решение о фроде находится
+  вне LLM. Денежные пороги учебных правил заданы в RUB, валюта по умолчанию RUB.
+  Идентификаторы, свободный текст и контактные поля заменяются маркером
+  `[REDACTED]` до retrieval, запроса к модели и вычисления ключа кэша.
+- Если Qdrant недоступен, vLLM получает только обезличенные данные транзакции
+  и score. При ошибке Redis, vLLM или отклонении текста фильтром ответ строится
+  по локальным правилам. Успешные объяснения кэшируются на 3600 секунд.
+
+### Вердикт по пользователю из ClickHouse
+
+```bash
+docker compose --profile analytics up -d --wait clickhouse
+curl -fsS http://localhost:8000/llm/users/user_42/verdict
+```
+
+Для запроса нужны транзакции этого пользователя в `fraud.transactions` и
+запущенный API. Подключение настраивается через `CLICKHOUSE_URL`,
+`CLICKHOUSE_USER` и `CLICKHOUSE_PASSWORD`.
+
+API читает актуальные версии событий, берёт последнюю операцию и считает
+активность за час и сутки до неё включительно. Денежные суммы для правил
+считаются по операциям в RUB. Применяются правила, для которых есть признаки.
+vLLM объясняет результат по этим признакам и связанным учебным инцидентам
+из Qdrant. Идентификатор пользователя в промпт не передаётся.
+
+- `review_required` — сработало учебное правило или скоринг пометил последнюю
+  операцию для проверки.
+- `no_signal` — доступные правила и скоринг не дали сигналов.
+- `insufficient_data` — правила не сработали, а сохранённый результат
+  скоринга неполон.
+
+Код `404` означает, что транзакций нет, а `503` — что ClickHouse не вернул
+доступные данные.
+
+#### Варианты ускорения чтения вердикта
+
+| Вариант | Путь чтения | Когда имеет смысл |
+|---|---|---|
+| ClickHouse | API читает операции и скоринг при каждом вызове | Текущая реализация держит историю и скоринг в одном источнике |
+| Redis-кэш снимка | API ищет снимок по `user_id`, а при промахе или истечении TTL читает ClickHouse и обновляет кэш | Часто повторяются запросы к одному пользователю и допустима задержка обновления в пределах TTL |
+| Feast поверх Redis | Поток транзакций и скоринга обновляет снимок, API читает его через Feast | Один набор признаков нужен нескольким потребителям и для исторических выборок |
+
+Для Redis-кэша снимка понадобятся время последней операции, признаки окон,
+`risk_score` и `is_fraud_predicted`. Поздний результат скоринга должен
+обновлять снимок или инвалидировать ключ. Это отдельный ключ с собственным
+TTL, поскольку кэш объяснений хранит уже сгенерированный текст.
+
+Для варианта с Feast понадобится источник, который публикует снимки по
+`user_id` по мере поступления транзакций и результатов скоринга. В схему
+снимка нужно добавить скоринг и время последней операции, а при обновлении
+учитывать версии событий, чтобы поздняя устаревшая запись не перезаписывала
+актуальную. ClickHouse сохраняет историю и может служить резервным источником
+при отсутствии свежего снимка. Оба варианта ускорения описывают возможные
+изменения архитектуры.
+
+```bash
+uv run --locked --extra llm --extra inference pytest
+uv run --locked --extra llm --extra inference mypy --strict \
+  src/ feast_repo/ scripts/export_feast.py scripts/feast_materialize.py \
+  tests/test_llm.py tests/test_feast.py
+```

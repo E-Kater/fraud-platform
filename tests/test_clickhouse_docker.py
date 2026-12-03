@@ -5,7 +5,7 @@ import json
 import os
 import time
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,6 +13,7 @@ import httpx
 import pytest
 from aiokafka import AIOKafkaProducer
 
+from src.llm.clickhouse import fetch_user_activity
 from src.models.scored_transaction import ScoredTransaction
 from src.models.transaction import Transaction
 from src.producer.generator import serialize_value
@@ -68,12 +69,14 @@ def query(client: httpx.Client, sql: str) -> list[dict[str, object]]:
 async def test_kafka_ingestion_versions_and_deduplication(clickhouse_client: httpx.Client) -> None:
     merchant = f"integration_{uuid4().hex}"
     raw = Transaction(
-        user_id="integration_user",
+        user_id=f"integration_user_{uuid4().hex}",
         merchant_id=merchant,
         amount=1234.56,
         timestamp=datetime.now(UTC),
     )
-    unscored = raw.model_copy(update={"event_id": uuid4()})
+    unscored = raw.model_copy(
+        update={"event_id": uuid4(), "timestamp": raw.timestamp - timedelta(seconds=1)}
+    )
     scored = ScoredTransaction(
         **raw.model_dump(),
         risk_score=0.25,
@@ -131,6 +134,11 @@ async def test_kafka_ingestion_versions_and_deduplication(clickhouse_client: htt
         f"WHERE merchant_id = '{merchant}'",
     )[0]
     assert aggregates == {"events": 2, "alerts": 1, "p99": 0.9}
+    activity = await fetch_user_activity(raw.user_id)
+    assert activity is not None
+    assert activity.risk_score == 0.9
+    assert activity.is_fraud_predicted is True
+    assert activity.tx_count_1h == activity.tx_count_24h == 2
 
 
 @pytest.mark.asyncio
