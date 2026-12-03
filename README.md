@@ -1,9 +1,9 @@
 # fraud-platform
 
 Платформа антифрода для портфолио в банковском антифроде.
-Первая неделя: генерация синтетических транзакций, доставка через Kafka,
-строгая валидация Pydantic v2 и асинхронное сохранение в Postgres.
-`is_fraud` — синтетическая метка по заданной эвристике, ML-скоринга пока нет.
+Генерация синтетических транзакций, Kafka, строгая валидация Pydantic v2,
+Postgres, LightGBM + MLflow Registry, API скоринга и потоковая аналитика ClickHouse.
+`is_fraud` — синтетическая метка по эвристике; `is_fraud_predicted` — решение модели.
 
 ## Требования
 
@@ -224,7 +224,54 @@ UI: http://localhost:5000. Проверка: `curl http://localhost:5000/health`
 
     uv run --locked python -m src.ml.train
 
-Ожидание в логах: `Train: 1806 | test: 452 | метрики: {'pr_auc': 0.256, 'roc_auc': 0.813, 'recall_at_fpr_1pct': 0.022}`. Модель регистрируется в MLflow как `fraud-lightgbm`.
+В логах выводятся размеры train/test, их временные границы, fraud_rate и метрики.
+Модель регистрируется в MLflow как `fraud-lightgbm`.
+
+### Временной train/test split
+
+Датасет обязательно содержит `timestamp` с часовым поясом. Загрузчик переводит
+время в UTC; перед обучением строки сортируются по timestamp независимо от порядка
+в CSV. Первые примерно 80% — train, последние 20% — test. Если граница попадает
+в группу одинаковых timestamps, вся группа переносится в test. Инвариант:
+`max(train.timestamp) < min(test.timestamp)`; фактическая доля test может быть
+больше 20%. `timestamp` используется только для разделения и не входит в фичи.
+
+Перемешивания и стратификации нет. Если в train или test остался один класс,
+обучение завершается с понятной ошибкой до регистрации: нужно расширить период
+данных, а не перемешать будущее с прошлым. `scale_pos_weight` считается только
+по train. MLflow сохраняет `split_strategy=chronological`, размеры выборок,
+запрошенную/фактическую долю test и временные границы обеих выборок.
+
+Такой holdout проверяет прогноз для будущих транзакций. Один пользователь может
+встречаться в обеих выборках: прошлую историю существующего пользователя допустимо
+использовать, будущую — нет. Качество на полностью новых пользователях потребует
+отдельного группового теста. Почему случайное разбиение ненадёжно для временных
+данных: [scikit-learn — Time Series Split](https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split).
+
+SQL-фичи test используют только события, произошедшие строго раньше каждого
+тестового события, включая уже наблюдавшуюся часть test-периода; метки других
+событий в rolling-фичи не входят. Это соответствует последовательному online
+скорингу, где история обновляется после каждой транзакции. При появлении задержки
+меток/пересекающихся target-окон понадобится также временной gap. Для подбора
+параметров и порога нужен отдельный более ранний validation-период или walk-forward;
+финальный test нельзя использовать для выбора модели и порога.
+
+Проверочный локальный прогон 2026-12-03 на текущем CSV (2258 строк) с теми же
+параметрами LightGBM: train 1806, test 452. Граница в UTC:
+train заканчивается `2026-12-02T21:01:33.504045Z`, test начинается
+`2026-12-02T21:01:33.635953Z`; fraud_rate — 0.0980 и 0.1173 соответственно.
+
+| Временной holdout | Значение |
+|---|---|
+| PR-AUC (average precision) | 0.2929 |
+| ROC-AUC | 0.8015 |
+| recall@FPR≤1% | 0.0 |
+
+Прогон выполнен в изолированном временном MLflow, без замены модели API.
+Случайный split не обязан завышать каждую метрику: здесь PR-AUC вырос, но
+ROC-AUC и recall при низком FPR снизились. Период датасета занимает лишь несколько
+минут; для проверки устойчивости во времени нужны более длинная история
+и несколько последовательных validation-окон.
 
 ### Перевод модели в Staging
 
@@ -246,7 +293,10 @@ UI: http://localhost:5000. Проверка: `curl http://localhost:5000/health`
 
 ### Метрики и ограничения синтетики
 
-Все версии модели (MLflow Registry):
+Исторические версии модели (MLflow Registry), оценённые **старым случайным
+разбиением**. Эти значения не подтверждают качество на будущем временном периоде;
+после исправления сплита метрики нужно пересчитать. Существующие версии в Registry
+не изменяются задним числом.
 
 | Версия | Строк | fraud_rate | PR-AUC | ROC-AUC | recall@FPR≤1% | Что изменилось |
 |---|---|---|---|---|---|---|
@@ -256,16 +306,21 @@ UI: http://localhost:5000. Проверка: `curl http://localhost:5000/health`
 | 4 | 5042 | 0.0329 | 0.0538 | 0.5892 | 0.0 | random 0.1, ночь не срабатывала |
 | **5** | **2258** | **0.1019** | **0.2561** | **0.8127** | **0.022** | **FORCE_HOUR=3 + amount > 30000 × 0.15** |
 
-Версия 5 — лучшая по совокупности: PR-AUC 0.256 (в 2.5 раза выше baseline 0.10), ROC-AUC 0.813. Версия 1 (ROC-AUC 0.88) — переобучение на 541 строке, не обобщается. Версии 2–4 — ночное правило не срабатывало (запуск не в 2–5 UTC), модель не видела сигнала.
+Версия 5 используется в текущем демо API. Исторический выбор и сравнение версий
+опирались на случайный holdout; для выбора следующей версии нужны временные
+validation/test-периоды. Результаты версий с разными датасетами напрямую не сопоставимы.
 
-Распределение скоров на тесте (версия 5):
+Историческое распределение скоров на случайном тесте (версия 5):
 
 | Группа | Средний скор | 90-й / 99-й перцентиль |
 |---|---|---|
 | Фрод | 0.733 | 90-й: 0.865 |
 | Не-фрод | 0.233 | 99-й: 0.841 |
 
-Модель разделяет классы (разрыв средних 0.5), но 1% нормальных транзакций получают скор > 0.84 — это ожидаемо для дисбаланса 10% и синтетики с шумом. Порог 0.5 оптимален: средний скор фрода 0.733, не-фрода 0.233, середина ~0.48.
+Это описание старого эксперимента, а не оценка временной обобщающей способности.
+Порог 0.5 — фиксированный порог демо. Оптимальность порога из средних скоров
+не следует: его нужно выбирать на validation по допустимому FPR/стоимости ошибок,
+затем один раз оценивать на финальном временном test.
 
 Примеры запросов:
 
@@ -275,7 +330,11 @@ UI: http://localhost:5000. Проверка: `curl http://localhost:5000/health`
 | Ночь + крупная сумма + активная история (`tx_count_1h=3`) | 0.273 | false | Активная история гасит подозрительность |
 | День + маленькая сумма + история (`amount=1000, tx_count_1h=2`) | < 0.3 | false | Нормальная транзакция |
 
-`FORCE_HOUR=3` позволяет воспроизводимо тестировать ночное правило. fraud_rate 10% — осознанный выбор: чтобы модель выучила сигнал (ROC-AUC 0.81), нужно достаточно позитивов. В проде фрод 0.1–2%, поэтому используется `scale_pos_weight` и PR-AUC, а не accuracy.
+`FORCE_HOUR=3` позволяет воспроизводимо тестировать ночное правило. fraud_rate
+около 10% в синтетике помогает исследовать сигнал, но не воспроизводит банковский
+поток. Качество оценивается по PR-AUC, ROC-AUC и recall при ограничении FPR.
+`recall_at_fpr_1pct` — описательная точка тестовой кривой, а не порог для API;
+порог, найденный на test, нельзя переносить в API как результат настройки.
 
 ## Неделя 4: Docker + compose + тесты API
 
@@ -342,3 +401,169 @@ docker compose logs --tail=50 api
   `/health` возвращает `model_loaded: false`, а `/score` — 503.
 - Профиль `api` оставляет API опциональным: обычный `docker compose up` по-прежнему
   поднимает только Kafka и Postgres.
+
+## Неделя 5: ClickHouse — нативная интеграция с Kafka
+
+### Почему ClickHouse, а не Postgres
+
+Postgres остаётся операционным хранилищем: уникальность `event_id`, транзакции,
+точечные обращения и история для rolling-фичей. ClickHouse получает независимую
+копию потока для частых аналитических сканирований: группировок по merchant,
+перцентилей риска и количества событий по минутам. Это разделяет нагрузку
+скоринга и аналитики; миграция операционной БД не требуется.
+
+| Задача | Postgres | ClickHouse в этом проекте |
+|---|---|---|
+| Запись и повторная доставка | PK + `ON CONFLICT` | Пакетная запись из Kafka + `ReplacingMergeTree` |
+| Чтение | Точечные запросы и история пользователя | Колоночное чтение полей для агрегатов |
+| Дедупликация | Сразу при вставке | Фоновые merge; для точного результата — `FINAL` |
+| Получение Kafka-событий | Python consumer | Kafka engine + Materialized View внутри ClickHouse |
+| Роль | Операционные данные | Аналитическая копия потока |
+
+На текущем учебном объёме Postgres справился бы и с этими запросами. Выбор
+ClickHouse демонстрирует отдельный OLAP-контур для роста аналитической нагрузки;
+сравнительный нагрузочный benchmark пока не проводился.
+
+### Поток и контракт событий
+
+```mermaid
+flowchart LR
+    P[Producer] --> K[Kafka: transactions]
+    K --> C[Python consumer] --> PG[(Postgres)]
+    D[Демо: реальный /score] --> S[Kafka: scored-transactions]
+    D --> K
+    K --> E[ClickHouse: Kafka engine]
+    S --> E
+    E --> MV[Materialized View]
+    MV --> T[(ReplacingMergeTree)]
+    T --> Q[SQL с FINAL]
+```
+
+DDL: [`sql/clickhouse/001_init.sql`](sql/clickhouse/001_init.sql).
+`fraud.transactions_kafka` читает JSONEachRow из обоих топиков через внутренний
+адрес `kafka:29092`; MV автоматически сохраняет строки в `fraud.transactions`.
+Отдельная группа `clickhouse-fraud-v1` не влияет на offsets Postgres consumer.
+Настройки транспорта: [`config/clickhouse/kafka.xml`](config/clickhouse/kafka.xml).
+Механизм описан в [документации Kafka engine](https://clickhouse.com/docs/engines/table-engines/integrations/kafka).
+
+Исходный `Transaction` не содержит оценку модели: `risk_score`, `is_fraud_predicted`
+и `model_version` в ClickHouse остаются `NULL`, `event_version = 0`.
+[`ScoredTransaction`](src/models/scored_transaction.py) сохраняет тот же `event_id`
+и добавляет результат `/score` с `event_version >= 1`. Топик с оценками отделён
+от исходного, чтобы строгая схема Postgres consumer продолжала работать.
+`is_fraud` и решение модели хранятся раздельно; top merchant считает решения модели.
+
+### Запуск
+
+Свободные локальные порты: 8123 (HTTP / SQL Play) и 9000 (native protocol).
+ClickHouse закреплён на версии `25.8.33.6`; данные сохраняются в `clickhouse_data`.
+
+```bash
+docker compose --profile analytics up -d --wait clickhouse
+docker compose --profile analytics ps
+curl --fail -u fraud:fraud http://localhost:8123/ping
+```
+
+Сервис `kafka-init` сначала создаёт оба топика с `--if-not-exists`, затем запускается
+ClickHouse. Существующий топик и его сообщения сохраняются. Новые топики имеют
+3 partition и replication factor 1; число partition существующего топика не меняется.
+При отсутствии сохранённых offsets новая группа читает с `earliest` в пределах
+Kafka retention. Обычный producer уже автоматически заполняет ClickHouse:
+
+```bash
+uv run --locked python -m src.producer.generator
+```
+
+Для аналитики реальных оценок сначала запустите MLflow и API по инструкциям выше
+и убедитесь, что `/health` возвращает `model_loaded: true`, затем:
+
+```bash
+uv run --locked python -m src.producer.scored_demo --count 120
+```
+
+Демо создаёт 120 синтетических транзакций, получает оценки из `/score`, публикует
+исходные события и их оценённые версии. Каждую десятую оценку отправляет повторно:
+итого 252 Kafka-сообщения должны дать 120 уникальных событий в ClickHouse.
+Наличие других producer и старых сообщений увеличит общий размер таблицы.
+
+У каждого демо-пользователя нет истории: rolling-агрегаты нулевые. Время события
+сдвинуто на 0–11 минут назад для заполнения аналитического окна, час и день недели
+в запросе скоринга соответствуют этому времени в UTC. Это ограниченный генератор
+для проверки интеграции; обычный producer не получает ML-оценки автоматически.
+Потоковый расчёт rolling-фичей и промышленный скорер — отдельный следующий этап.
+При ошибке API демо завершается с ошибкой, оценки не подменяются случайными числами.
+
+### At-least-once и дедупликация
+
+Запись блока и commit Kafka offset не образуют общую транзакцию: при сбое между
+ними возможен повтор. `ReplacingMergeTree(event_version) ORDER BY event_id`
+оставляет максимальную версию для каждого `event_id`; более поздний повтор raw
+не заменит уже оценённую версию. Повтор одной версии должен содержать те же
+бизнес-поля; при перескоринге издатель обязан увеличить `event_version`.
+
+Фоновые merge выполняются асинхронно. Все три запроса используют `FINAL`, поэтому
+не завышают агрегаты из-за повторной доставки до merge. Детали:
+[ReplacingMergeTree и FINAL](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree).
+`OPTIMIZE FINAL` для корректности запросов не требуется. Таблица намеренно без
+разбиения по времени: дедупликация по `event_id` сохраняется даже при исправлении
+timestamp. Цена решения — слабое отсечение по времени при больших объёмах;
+для роста понадобится отдельно спроектировать неизменяемые ключи, партиции
+и аналитические витрины. Простая суммирующая MV поверх повторов завысит счётчики.
+
+### Три аналитических запроса
+
+Окна считаются по времени события в UTC; будущие события исключены.
+Исходные события без оценок входят в count/min, но не в p99 и фрод-срабатывания.
+
+| SQL | Результат |
+|---|---|
+| [`top_merchants.sql`](sql/clickhouse/top_merchants.sql) | Top-10 merchant по `is_fraud_predicted` за 15 минут |
+| [`risk_quantile.sql`](sql/clickhouse/risk_quantile.sql) | `quantile(0.99)(risk_score)` за час; `OrNull` возвращает NULL при отсутствии оценок |
+| [`count_per_minute.sql`](sql/clickhouse/count_per_minute.sql) | Число событий, оценок и срабатываний по минутам; пустые минуты заполнены нулями |
+
+```bash
+docker compose exec -T clickhouse clickhouse-client --user fraud --password fraud < sql/clickhouse/top_merchants.sql
+docker compose exec -T clickhouse clickhouse-client --user fraud --password fraud < sql/clickhouse/risk_quantile.sql
+docker compose exec -T clickhouse clickhouse-client --user fraud --password fraud < sql/clickhouse/count_per_minute.sql
+```
+
+`quantile` — приближённая оценка перцентиля. Встроенный SQL Play:
+http://localhost:8123/play (user/password: `fraud` / `fraud`, локальный стенд).
+
+Подключение и топик с оценками настраиваются переменными из `.env.example`;
+имена топиков в DDL
+должны соответствовать producer. Изменение SQL-файла не меняет уже созданные
+таблицы: для существующего тома нужны явные `ALTER`/миграции. DDL с `IF NOT EXISTS`
+можно безопасно повторить для создания отсутствующих объектов.
+
+### Проверки и диагностика
+
+```bash
+uv run --locked pytest
+uv run --locked pytest -m docker
+docker compose exec -T clickhouse clickhouse-client --user fraud --password fraud --query "SELECT database, table, exceptions.text FROM system.kafka_consumers FORMAT Vertical"
+docker compose exec -T clickhouse clickhouse-client --user fraud --password fraud --query "SELECT count(), uniqExact(event_id) FROM fraud.transactions FINAL"
+```
+
+Интеграционные тесты публикуют сообщения в Kafka и ждут их в ClickHouse: проверяют
+дедупликацию, приоритет версии при обратном порядке доставки, точность Decimal,
+UTC timestamp, NULL у raw-события, агрегаты и повреждённый JSON. Тестовые события
+помечены merchant `integration_*`; они остаются в учебном потоке.
+
+Ошибки разбора направляются в `system.dead_letter_queue` с исходным сообщением,
+ошибкой и Kafka offset; обработка следующих сообщений продолжается. Это журнал
+разбора, а не замена всей бизнес-валидации Pydantic. Таблица создаётся лениво
+при первой ошибке; автоматического повторного проигрывания нет.
+[Документация dead letter queue](https://clickhouse.com/docs/operations/system-tables/dead_letter_queue).
+
+```bash
+docker compose exec -T clickhouse clickhouse-client --user fraud --password fraud --query "SELECT event_time, kafka_topic_name, kafka_offset, error FROM system.dead_letter_queue ORDER BY event_time DESC LIMIT 10 FORMAT Vertical"
+```
+
+Не выполняйте аналитические `SELECT` из `fraud.transactions_kafka`: это транспорт.
+Для replay нужна отдельная consumer group либо контролируемый reset её offsets
+при остановленном потреблении; перезапуск ClickHouse сам по себе offsets не сбрасывает.
+Стенд одноузловой: Kafka replication factor 1 и обычный ReplacingMergeTree
+демонстрируют интеграцию и семантику доставки, но не отказоустойчивый кластер.
+
+Остановка аналитики с сохранением данных: `docker compose --profile analytics stop clickhouse`.
